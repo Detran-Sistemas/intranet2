@@ -12,8 +12,8 @@ v-dialog(
       .detran-validation-card__header-left
         v-icon.detran-validation-card__shield(size='26' color='#6ee7b7') mdi-shield-check
         .detran-validation-card__titles
-          h3.detran-validation-card__title Submeter Alterações para Validação
-          p.detran-validation-card__subtitle Suas edições em tempo real foram salvas como rascunho
+          h3.detran-validation-card__title Compartilhar Melhorias com a Equipe
+          p.detran-validation-card__subtitle Suas ideias e ajustes em tempo real já estão salvos como rascunho
       button.detran-validation-card__close(
         type='button'
         title='Fechar'
@@ -27,17 +27,17 @@ v-dialog(
       .detran-validation-card__callout
         v-icon.detran-validation-card__callout-icon(size='19' color='#d97706') mdi-source-branch-sync
         .detran-validation-card__callout-text
-          p.detran-validation-card__callout-title Edição Transparente Detectada
+          p.detran-validation-card__callout-title Você está contribuindo diretamente nesta página
           p.detran-validation-card__callout-desc
-            | Você realizou <strong>{{ Math.max(changeCount, 1) }} {{ changeCount > 1 ? 'alterações' : 'alteração' }}</strong> diretamente no texto da página <strong>{{ pageTitle }}</strong>. Para que todos os servidores visualizem, confirme o envio para o validador do setor.
+            | Você fez <strong>{{ Math.max(changeCount, 1) }} {{ changeCount > 1 ? 'melhorias' : 'melhoria' }}</strong> no conteúdo de <strong>{{ pageTitle }}</strong>. Envie para que um colega revisor valide e ajude a publicar para todos!
 
       //- Campo de Resumo Rápido
       .detran-validation-card__field
-        label.detran-validation-card__label(for='detran-validation-comment') Resumo rápido da atualização (Opcional):
+        label.detran-validation-card__label(for='detran-validation-comment') Conte brevemente o que mudou (Opcional):
         input#detran-validation-comment.detran-validation-card__input(
           v-model='comment'
           type='text'
-          placeholder='Ex: Atualização de texto institucional na página...'
+          placeholder='Ex: Atualizamos os prazos e incluímos o link do novo formulário...'
           @keydown.enter.prevent='onSubmit'
         )
 
@@ -45,7 +45,7 @@ v-dialog(
       .detran-validation-card__meta
         span
           | Responsável pela aprovação: <strong>{{ reviewerLabel }}</strong>
-        span Trâmite institucional Detran-MG
+        span Construção colaborativa • Detran-MG
 
     //- Barra de Ações (Fiel ao Protótipo: linhas 665-671)
     .detran-validation-card__actions
@@ -68,7 +68,7 @@ v-dialog(
           color='#ffffff'
         )
         v-icon(v-else size='15' color='#ffffff') mdi-send
-        span {{ loading ? 'Enviando...' : 'Confirmar e Enviar para Validação' }}
+        span {{ loading ? 'Enviando...' : 'Enviar para Revisão dos Colegas' }}
 </template>
 
 <script>

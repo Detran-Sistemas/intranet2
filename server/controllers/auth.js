@@ -6,6 +6,7 @@ const BruteKnex = require('../helpers/brute-knex')
 const router = express.Router()
 const _ = require('lodash')
 const commonHelper = require('../helpers/common')
+const { logSecurityAuditEvent, extractClientIp } = require('../helpers/security-audit-logger')
 
 const bruteforce = new ExpressBrute(new BruteKnex({
   createTable: true,
@@ -15,6 +16,14 @@ const bruteforce = new ExpressBrute(new BruteKnex({
   minWait: 5 * 60 * 1000, // 5 minutes
   maxWait: 60 * 60 * 1000, // 1 hour
   failCallback: (req, res, next) => {
+    logSecurityAuditEvent({
+      category: 'auth',
+      outcome: 'blocked',
+      reason: 'bruteforce_rate_limit',
+      path: req.path,
+      ip: extractClientIp(req),
+      userAgent: req.get('user-agent') || null
+    })
     res.status(401).send('Too many failed attempts. Try again later.')
   }
 })
@@ -91,6 +100,15 @@ router.all('/login/:strategy/callback', async (req, res, next) => {
       strategy: req.params.strategy
     }, { req, res })
     res.cookie('jwt', authResult.jwt, commonHelper.getCookieOpts())
+    logSecurityAuditEvent({
+      category: 'auth',
+      outcome: 'allowed',
+      strategy: req.params.strategy,
+      userId: (authResult.user && authResult.user.id) || (req.user && req.user.id) || null,
+      userEmail: (authResult.user && authResult.user.email) || (req.user && req.user.email) || null,
+      ip: extractClientIp(req),
+      userAgent: req.get('user-agent') || null
+    })
 
     // -> 1. Redirecionamento pós-login para aplicação satélite (?returnApp=)
     const returnAppId = req.cookies['returnApp'] || req.query.returnApp

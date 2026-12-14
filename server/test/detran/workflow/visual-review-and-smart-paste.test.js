@@ -1,6 +1,7 @@
 const { JSDOM } = require('jsdom')
 const {
   buildVisualDiffDocument,
+  decodeDiagramBase64Svg,
   encodeTextQuoteSelector,
   decodeTextQuoteSelector,
   createTextQuoteSelectorFromText,
@@ -346,6 +347,94 @@ describe('Homologação Editorial Estilo Google Docs & Smart Paste (Colagem Inte
       // Bloco mermaid com linha em branco interna é mantido inteiro e classificado
       expect(res.html).toContain('<div class="mermaid">graph TD')
       expect(res.html).toContain('A[Início] --&gt; B[Fim]</div>')
+    })
+
+    test('decodifica diagrama Draw.io Base64 segmentado com quebra de linha e desalinhamento de padding', () => {
+      // Simula o caso real em que a primeira linha termina em (len % 4 === 3) sem ">"
+      // e a segunda linha começa limpa em PGRlZn... (<defs/>...)
+      const headRaw = '<svg xmlns="http://www.w3.org/2000/svg" width="200" height="100" content="ab"'
+      const headB64 = Buffer.from(headRaw, 'utf8').toString('base64').replace(/=+$/, '')
+      const tailRaw = '<defs/><g><ellipse cx="50" cy="50" rx="40" ry="40"/></g></svg>'
+      const tailB64 = Buffer.from(tailRaw, 'utf8').toString('base64')
+      const segmentedPayload = `${headB64}\n\n${tailB64}`
+
+      const decoded = decodeDiagramBase64Svg(segmentedPayload)
+      expect(decoded).toContain('<svg xmlns="http://www.w3.org/2000/svg"')
+      expect(decoded).toContain('<defs/>')
+      expect(decoded).toContain('<ellipse cx="50" cy="50" rx="40" ry="40"/>')
+      expect(decoded).toContain('</svg>')
+    })
+
+    test('atualiza o texto Markdown ao aceitar/recusar alterações em trechos com formatação inline, exclusões e redação', () => {
+      const original = 'Use esta página para validar o **Design System** antigo da Intranet.'
+      const draft = 'Use esta página para validar o **Design System** moderno da Intranet.'
+
+      const diffRes = buildVisualDiffDocument({
+        originalContent: original,
+        draftContent: draft
+      })
+      expect(diffRes.suggestions.length).toBe(1)
+
+      // Recusar troca "antigo" -> "moderno" reverte para "antigo" mantendo o negrito **Design System**
+      const afterReject = applySuggestionDecisionToMarkdown({
+        draftContent: draft,
+        suggestion: diffRes.suggestions[0],
+        decision: 'reject'
+      })
+      expect(afterReject).toBe(original)
+
+      // Aceitar/restaurar após recusa volta para "moderno"
+      const afterRestore = applySuggestionDecisionToMarkdown({
+        draftContent: afterReject,
+        suggestion: diffRes.suggestions[0],
+        decision: 'restore'
+      })
+      expect(afterRestore).toBe(draft)
+
+      // Recusar exclusão de palavra restaura apenas o trecho removido usando wordPrefix/wordSuffix
+      const delOrig = 'O prazo oficial de atendimento é de 48 horas úteis.'
+      const delDraft = 'O prazo de atendimento é de 48 horas úteis.'
+      const delDiff = buildVisualDiffDocument({ originalContent: delOrig, draftContent: delDraft })
+      expect(delDiff.suggestions.length).toBe(1)
+      const afterRejectDel = applySuggestionDecisionToMarkdown({
+        draftContent: delDraft,
+        suggestion: delDiff.suggestions[0],
+        decision: 'reject'
+      })
+      expect(afterRejectDel).toBe(delOrig)
+
+      // Sugestão de redação com texto formatado (**Design System**) aceita e reverte
+      const redactionAccepted = applySuggestionDecisionToMarkdown({
+        draftContent: draft,
+        suggestion: { quote: 'Design System moderno', suggestedReplacement: 'Padrão Visual' },
+        decision: 'accept'
+      })
+      expect(redactionAccepted).toContain('Padrão Visual')
+
+      const redactionReverted = applySuggestionDecisionToMarkdown({
+        draftContent: redactionAccepted,
+        suggestion: { quote: 'Design System moderno', suggestedReplacement: 'Padrão Visual' },
+        decision: 'restore'
+      })
+      expect(redactionReverted).toContain('Design System moderno')
+    })
+
+    test('expõe pílula de sincronização, salvamento imediato, submissão direta e toast na rota de revisão', () => {
+      const fs = require('fs')
+      const path = require('path')
+      const reviewSource = fs.readFileSync(
+        path.join(process.cwd(), 'client/components/workflow/review.vue'),
+        'utf8'
+      )
+
+      expect(reviewSource).toContain('.detran-review-sync-pill')
+      expect(reviewSource).toContain('showReviewSyncPill')
+      expect(reviewSource).toContain('syncPillPrimaryAction')
+      expect(reviewSource).toContain('reviewEditCount')
+      expect(reviewSource).toContain('saveDraftNow')
+      expect(reviewSource).toContain('triggerSyncPillPrimaryAction')
+      expect(reviewSource).toContain('Submeter à Aprovação')
+      expect(reviewSource).toContain('.detran-review-toast')
     })
   })
 })

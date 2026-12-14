@@ -1,0 +1,147 @@
+.detran-ann-rich-body {
+  font-size: 0.875rem;
+  color: #475569;
+  line-height: 1.6;
+  word-break: break-word;
+
+  p {
+    margin: 0 0 0.65rem;
+
+    &:last-child {
+      margin-bottom: 0;
+    }
+  }
+
+  ul,
+  ol {
+    margin: 0 0 0.65rem;
+    padding-left: 1.35rem;
+  }
+
+  li + li {
+    margin-top: 0.25rem;
+  }
+
+  strong {
+    color: #0f172a;
+    font-weight: 700;
+  }
+
+  a {
+    color: #1e6f3b;
+    font-weight: 600;
+    text-decoration: underline;
+    text-underline-offset: 2px;
+
+    &:hover {
+      color: #144835;
+    }
+  }
+
+  blockquote {
+    margin: 0 0 0.65rem;
+    padding: 0.45rem 0.85rem;
+    border-left: 3px solid #288b4a;
+    background: #f8fafc;
+    border-radius: 0 8px 8px 0;
+    color: #334155;
+  }
+}
+
+.detran-ann-media {
+  display: block;
+  margin: 0.75rem 0;
+  max-width: 100%;
+
+  &.is-size-sm {
+    width: 40%;
+    min-width: 180px;
+  }
+
+  &.is-size-md {
+    width: 65%;
+    min-width: 240px;
+  }
+
+  &.is-size-lg {
+    width: 100%;
+  }
+
+  &.is-align-left {
+    margin-left: 0;
+    margin-right: auto;
+    text-align: left;
+  }
+
+  &.is-align-center {
+    margin-left: auto;
+    margin-right: auto;
+    text-align: center;
+  }
+
+  &.is-align-right {
+    margin-left: auto;
+    margin-right: 0;
+    text-align: right;
+  }
+
+  @media (max-width: 600px) {
+    &.is-size-sm,
+    &.is-size-md {
+      width: 100%;
+      min-width: 0;
+    }
+  }
+
+  &__btn {
+    display: inline-block;
+    max-width: 100%;
+    padding: 0;
+    border: none;
+    background: transparent;
+    cursor: zoom-in;
+    line-height: 0;
+    transition: transform 0.16s ease, filter 0.16s ease;
+
+    &:hover {
+      filter: brightness(0.97);
+    }
+
+    &:focus-visible {
+      outline: 2px solid #288b4a;
+      outline-offset: 3px;
+      border-radius: 8px;
+    }
+  }
+
+  &__img {
+    display: block;
+    max-width: 100%;
+    max-height: 440px;
+    height: auto;
+    object-fit: contain;
+  }
+
+  &.is-radius-none .detran-ann-media__img { border-radius: 0; }
+  &.is-radius-sm .detran-ann-media__img { border-radius: 6px; }
+  &.is-radius-md .detran-ann-media__img { border-radius: 10px; }
+  &.is-radius-lg .detran-ann-media__img { border-radius: 16px; }
+
+  &.is-border-soft .detran-ann-media__img {
+    border: 1px solid #cbd5e1;
+  }
+
+  &.is-border-card .detran-ann-media__img {
+    border: 1px solid #e2e8f0;
+    box-shadow: 0 8px 20px -6px rgba(15, 23, 42, 0.16);
+  }
+
+  &__caption {
+    display: block;
+    margin-top: 6px;
+    font-size: 0.75rem;
+    line-height: 1.4;
+    color: #64748b;
+    font-style: italic;
+  }
+}

@@ -21,13 +21,13 @@
                 src='/_assets/img/detran-logo-white.png'
                 alt='Detran-MG'
               )
-              span.detran-login-brand__badge Intranet Corporativa
+              span.detran-login-brand__badge Nossa Intranet Corporativa
 
             //- Mensagem de Boas-Vindas
             .detran-login-hero__body
-              h2.detran-login-hero__headline Bem-vindo à Intranet Corporativa
+              h2.detran-login-hero__headline Bem-vindo(a) à nossa Intranet Corporativa
               p.detran-login-hero__description
-                | Plataforma oficial de gestão do conhecimento, manuais operacionais, procedimentos e sistemas do Departamento de Trânsito de Minas Gerais.
+                | Nosso espaço compartilhado para construir conhecimento, trocar experiências, consultar manuais e conectar servidores do Detran-MG no dia a dia.
 
               //- Destaques em cards de vidro
               .detran-login-features
@@ -35,22 +35,22 @@
                   .detran-login-feature__icon
                     v-icon(size='20' color='#5fc381') mdi-shield-check
                   .detran-login-feature__content
-                    h4.detran-login-feature__title Ambiente Seguro
-                    p.detran-login-feature__desc Acesso restrito e auditável para servidores e colaboradores
+                    h4.detran-login-feature__title Construída por Nós
+                    p.detran-login-feature__desc Um ambiente seguro feito por e para servidores, onde cada contribuição fortalece o nosso trabalho
 
                 .detran-login-feature
                   .detran-login-feature__icon
                     v-icon(size='20' color='#5fc381') mdi-book-open-page-variant
                   .detran-login-feature__content
-                    h4.detran-login-feature__title Base Centralizada
-                    p.detran-login-feature__desc Procedimentos operacionais padrão e documentação técnica
+                    h4.detran-login-feature__title Conhecimento Compartilhado
+                    p.detran-login-feature__desc Manuais, boas práticas e rotinas atualizados de forma colaborativa pelas nossas equipes
 
                 .detran-login-feature
                   .detran-login-feature__icon
                     v-icon(size='20' color='#5fc381') mdi-monitor-dashboard
                   .detran-login-feature__content
-                    h4.detran-login-feature__title Serviços e Sistemas
-                    p.detran-login-feature__desc Acesso unificado aos sistemas e rotinas institucionais
+                    h4.detran-login-feature__title Nosso Dia a Dia Conectado
+                    p.detran-login-feature__desc Acesso rápido aos sistemas, ferramentas e orientações que apoiam a nossa jornada diária
 
             //- Rodapé institucional
             .detran-login-hero__footer
@@ -65,7 +65,7 @@
               .detran-login-card__header
                 .detran-login-card__badge
                   v-icon(size='14' color='#288b4a') mdi-lock-outline
-                  span Acesso Restrito
+                  span Espaço do Servidor
                 h3.detran-login-card__title {{ formScreenTitle }}
                 p.detran-login-card__subtitle {{ formScreenSubtitle }}
 
@@ -180,7 +180,7 @@
                   )
                     v-icon.mr-2(v-if='!isLoading' size='18' color='white') mdi-login
                     v-progress-circular.mr-2(v-else indeterminate size='18' color='white' width='2')
-                    span {{ isLoading ? $t('auth:signingIn', 'Autenticando...') : $t('auth:actions.login', 'Entrar no Sistema') }}
+                    span {{ isLoading ? $t('auth:signingIn', 'Autenticando...') : $t('auth:actions.login', 'Entrar na Nossa Intranet') }}
 
                   //- Link para Registro (se ativado)
                   .detran-login-card__extra.mt-4(v-if='selectedStrategyKey === `local` && selectedStrategy.selfRegistration')
@@ -460,18 +460,18 @@ export default {
     formScreenTitle () {
       if (this.screen === 'forgot') return 'Recuperação de Senha'
       if (this.screen === 'changePwd') return 'Alteração de Senha'
-      return 'Identificação'
+      return 'Que bom ter você aqui!'
     },
     formScreenSubtitle () {
       if (this.screen === 'forgot') return 'Informe seu e-mail para receber as instruções'
       if (this.screen === 'changePwd') return 'Defina uma nova senha para sua conta'
       if (this.ssoStrategies.length > 0 && this.formStrategies.length > 0) {
-        return 'Selecione a forma de acesso institucional ou informe suas credenciais'
+        return 'Escolha como prefere entrar na nossa rede ou informe suas credenciais'
       }
       if (this.ssoStrategies.length > 0 && this.formStrategies.length === 0) {
-        return 'Selecione seu provedor de acesso institucional para entrar'
+        return 'Selecione sua conta institucional para entrar na nossa intranet'
       }
-      return 'Informe suas credenciais institucionais para continuar'
+      return 'Acesse com suas credenciais para consultar conteúdos e colaborar com a nossa rede'
     }
   },
   watch: {
@@ -602,7 +602,7 @@ export default {
       if (this.securityCode.length !== 6) {
         this.$store.commit('showNotification', {
           style: 'red',
-          message: 'Enter a valid security code.',
+          message: 'Informe um código de segurança válido.',
           icon: 'alert'
         })
         if (setup) {

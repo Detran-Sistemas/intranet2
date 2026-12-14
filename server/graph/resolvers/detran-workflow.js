@@ -1,15 +1,21 @@
 const graphHelper = require('../../helpers/graph')
 const stateMachine = require('../../detran/workflow/state-machine')
 const policiesService = require('../../detran/workflow/policies')
-const { PermissionDeniedError, InvalidTransitionError } = require('../../detran/workflow/errors')
+const { WorkflowError, PermissionDeniedError, InvalidTransitionError } = require('../../detran/workflow/errors')
+const { validatePath, normalizePath } = require('../../detran/workflow/path-validator')
 const DetranWfDraft = require('../../models/detranWfDraft')
 const DetranWfComment = require('../../models/detranWfComment')
 const eventsDispatcher = require('../../detran/workflow/events-dispatcher')
 const {
+  resolveEffectiveLocale,
   checkWorkflowAccess,
   isSuperAdminUser,
+  isDraftAuthor,
+  hydrateDraftAuthorEmail,
   formatDraftsBatch,
   formatDraft,
+  checkPathAvailabilityUseCase,
+  setTargetPathUseCase,
   submitDraftUseCase,
   requestChangesUseCase,
   approveStepUseCase,
@@ -69,13 +75,23 @@ module.exports = {
         return null
       }
 
-      const isAuthor = Boolean(user && (
-        (draft.authorId && Number(draft.authorId) === Number(user.id)) ||
-        (user.email && draft.authorEmail && String(draft.authorEmail).trim().toLowerCase() === String(user.email).trim().toLowerCase())
-      ))
-
-      if (hasAuthContext && !isAuthor && !checkWorkflowAccess(user, ['write:drafts', 'write:pages', 'review:pages', 'approve:pages', 'manage:pages', 'manage:system'], { path: draft.path, locale: draft.locale })) {
-        throw new PermissionDeniedError('Permissão insuficiente para consultar este rascunho.')
+      if (hasAuthContext) {
+        await hydrateDraftAuthorEmail(draft)
+        const draftPageCtx = { path: draft.path, locale: resolveEffectiveLocale(draft.locale) }
+        const isAuthor = isDraftAuthor(draft, user)
+        const canAuthorAccess = isAuthor && checkWorkflowAccess(
+          user,
+          ['write:drafts', 'write:pages', 'review:pages', 'approve:pages', 'manage:pages', 'manage:system'],
+          draftPageCtx
+        )
+        const canReviewOrManage = checkWorkflowAccess(
+          user,
+          ['review:pages', 'approve:pages', 'manage:pages', 'manage:system'],
+          draftPageCtx
+        )
+        if (!canAuthorAccess && !canReviewOrManage) {
+          throw new PermissionDeniedError('Permissão insuficiente para consultar este rascunho.')
+        }
       }
 
       return formatDraft(draft)
@@ -85,33 +101,56 @@ module.exports = {
      * Get active draft by path and locale
      */
     async draftByPath(obj, args, context) {
-      const locale = args.locale || 'pt-br'
+      const normLocale = resolveEffectiveLocale(args.locale)
+      const targetPath = typeof args.path === 'string' ? normalizePath(args.path) : args.path
+      if (!targetPath) {
+        return null
+      }
       const hasAuthContext = Boolean(context && (context.req || Object.prototype.hasOwnProperty.call(context, 'user')))
       const user = hasAuthContext ? getContextUser(context) : null
       if (hasAuthContext && !user) {
         return null
       }
 
-      const draft = await DetranWfDraft.query()
-        .where({ path: args.path, locale })
-        .whereNotIn('state', [stateMachine.STATES.PUBLISHED, stateMachine.STATES.ARCHIVED])
+      const candidates = await DetranWfDraft.query()
+        .whereRaw('LOWER(path) = ?', [String(targetPath).toLowerCase()])
+        .whereRaw('LOWER(locale) = ?', [normLocale])
+        .whereIn('state', [
+          stateMachine.STATES.DRAFT,
+          stateMachine.STATES.CHANGES_REQUESTED,
+          stateMachine.STATES.IN_REVIEW,
+          stateMachine.STATES.AWAITING_APPROVAL
+        ])
         .orderBy('updatedAt', 'desc')
-        .first()
 
-      if (!draft) {
+      if (!candidates || candidates.length === 0) {
         return null
       }
 
-      const isAuthor = Boolean(user && (
-        (draft.authorId && Number(draft.authorId) === Number(user.id)) ||
-        (user.email && draft.authorEmail && String(draft.authorEmail).trim().toLowerCase() === String(user.email).trim().toLowerCase())
-      ))
-
-      if (hasAuthContext && !isAuthor && !checkWorkflowAccess(user, ['write:drafts', 'write:pages', 'review:pages', 'approve:pages', 'manage:pages', 'manage:system'], { path: draft.path, locale: draft.locale })) {
-        return null
+      if (!hasAuthContext) {
+        return formatDraft(candidates[0])
       }
 
-      return formatDraft(draft)
+      for (const candidate of candidates) {
+        await hydrateDraftAuthorEmail(candidate)
+        const candidateCtx = { path: candidate.path, locale: resolveEffectiveLocale(candidate.locale) }
+        const isAuthor = isDraftAuthor(candidate, user)
+        const canAuthorAccess = isAuthor && checkWorkflowAccess(
+          user,
+          ['write:drafts', 'write:pages', 'review:pages', 'approve:pages', 'manage:pages', 'manage:system'],
+          candidateCtx
+        )
+        const canReviewOrManage = checkWorkflowAccess(
+          user,
+          ['review:pages', 'approve:pages', 'manage:pages', 'manage:system'],
+          candidateCtx
+        )
+        if (canAuthorAccess || canReviewOrManage) {
+          return formatDraft(candidate)
+        }
+      }
+
+      return null
     },
 
     /**
@@ -128,19 +167,29 @@ module.exports = {
       }
 
       const isSuperAdmin = isSuperAdminUser(user)
+      const canReviewWorkflow = checkWorkflowAccess(user, ['review:pages', 'approve:pages', 'manage:pages', 'manage:system'])
+
+      if (!isSuperAdmin && !canReviewWorkflow) {
+        if (!user || !user.id) {
+          return []
+        }
+        if (args.authorId && Number(args.authorId) !== Number(user.id)) {
+          return []
+        }
+      }
 
       const query = DetranWfDraft.query().orderBy('updatedAt', 'desc')
 
       if (args.state) {
         query.where('state', args.state)
       }
-      if (args.authorId) {
-        query.where('authorId', Number(args.authorId))
-      } else if (!isSuperAdmin && user && user.id && !args.state) {
+      if (!isSuperAdmin && !canReviewWorkflow && user && user.id) {
         query.where('authorId', user.id)
+      } else if (args.authorId) {
+        query.where('authorId', Number(args.authorId))
       }
-      if (args.locale) {
-        query.where('locale', args.locale)
+      if (args.locale && String(args.locale).trim()) {
+        query.whereRaw('LOWER(locale) = ?', [String(args.locale).trim().toLowerCase()])
       }
       if (args.limit) {
         query.limit(args.limit)
@@ -149,7 +198,13 @@ module.exports = {
         query.offset(args.offset)
       }
 
-      const drafts = await query
+      let drafts = await query
+      if (user && !isSuperAdmin) {
+        drafts = drafts.filter(d => (
+          isDraftAuthor(d, user) ||
+          checkWorkflowAccess(user, ['review:pages', 'approve:pages', 'manage:pages', 'manage:system'], { path: d.path, locale: d.locale })
+        ))
+      }
       return formatDraftsBatch(drafts)
     },
 
@@ -230,6 +285,19 @@ module.exports = {
      */
     async policy(obj, args) {
       return policiesService.resolvePolicy(args.path)
+    },
+
+    /**
+     * Check path availability, format validity, reserved prefixes, and collisions
+     */
+    async checkPathAvailability(obj, args, context) {
+      const user = getContextUser(context)
+      return checkPathAvailabilityUseCase({
+        path: args.path,
+        locale: args.locale,
+        excludeDraftId: args.excludeDraftId,
+        user
+      })
     }
   },
 
@@ -244,15 +312,26 @@ module.exports = {
           throw new PermissionDeniedError('Acesso não autenticado. Faça login para continuar.')
         }
 
+        const inputPath = typeof args.path === 'string' ? normalizePath(args.path) : args.path
+
         let targetDraftId = args.id
-        if (!targetDraftId && args.path) {
-          const existingActive = await DetranWfDraft.query()
-            .where({ path: args.path, locale: args.locale || 'pt-br' })
-            .whereNotIn('state', [stateMachine.STATES.PUBLISHED, stateMachine.STATES.ARCHIVED])
+        if (!targetDraftId && inputPath) {
+          const activeCandidates = await DetranWfDraft.query()
+            .whereRaw('LOWER(path) = ?', [String(inputPath).toLowerCase()])
+            .whereRaw('LOWER(locale) = ?', [resolveEffectiveLocale(args.locale)])
+            .whereIn('state', [
+              stateMachine.STATES.DRAFT,
+              stateMachine.STATES.CHANGES_REQUESTED,
+              stateMachine.STATES.IN_REVIEW,
+              stateMachine.STATES.AWAITING_APPROVAL
+            ])
             .orderBy('updatedAt', 'desc')
-            .first()
-          if (existingActive) {
-            targetDraftId = existingActive.id
+          for (const candidate of activeCandidates) {
+            await hydrateDraftAuthorEmail(candidate)
+            if (isDraftAuthor(candidate, user)) {
+              targetDraftId = candidate.id
+              break
+            }
           }
         }
 
@@ -261,39 +340,95 @@ module.exports = {
           throw new Error(`Draft #${targetDraftId} not found`)
         }
 
-        // RBAC Check: creating/editing own draft requires write perms; inline review edit on in_review/awaiting_approval also allows reviewers
+        // RBAC Check: creating/editing own draft requires write perms; inline review edit on in_review/awaiting_approval strictly requires reviewer/approver perms
         const isReviewEditableState = Boolean(
           draft && (draft.state === stateMachine.STATES.IN_REVIEW || draft.state === stateMachine.STATES.AWAITING_APPROVAL)
         )
         const requiredPerms = isReviewEditableState ?
-          ['write:drafts', 'write:pages', 'review:pages', 'approve:pages', 'manage:pages', 'manage:system'] :
-          ['write:drafts', 'write:pages', 'manage:pages', 'manage:system']
-        const effectivePath = args.path || (draft && draft.path)
-        const effectiveLocale = args.locale || (draft && draft.locale) || 'pt-br'
+          ['review:pages', 'approve:pages', 'manage:pages', 'manage:system'] :
+          ['write:drafts', 'write:pages', 'review:pages', 'approve:pages', 'manage:pages', 'manage:system']
+        // Always bind access check to the existing draft's persisted path/locale to prevent path-spoofing IDOR
+        const effectivePath = (draft && draft.path) || inputPath
+        const effectiveLocale = resolveEffectiveLocale((draft && draft.locale) || args.locale)
 
         if (!checkWorkflowAccess(user, requiredPerms, { path: effectivePath, locale: effectiveLocale })) {
           throw new PermissionDeniedError('Permissão insuficiente para criar ou editar rascunho.')
         }
 
+        if (!draft) {
+          const pathValidation = validatePath(effectivePath)
+          if (!pathValidation.valid) {
+            throw new WorkflowError(
+              pathValidation.reason || 'Caminho de página inválido.',
+              pathValidation.code || 'INVALID_PATH'
+            )
+          }
+        }
+
+        if (draft && draft.authorId) {
+          await hydrateDraftAuthorEmail(draft)
+        }
+
+        if (draft && !isReviewEditableState && draft.authorId) {
+          if (!isDraftAuthor(draft, user) && !checkWorkflowAccess(user, ['review:pages', 'approve:pages', 'manage:pages', 'manage:system'], { path: effectivePath, locale: effectiveLocale })) {
+            throw new PermissionDeniedError('Apenas o autor do rascunho ou um revisor autorizado pode editar este rascunho.')
+          }
+        }
+
+        if (draft && draft.pageId && args.pageId && Number(args.pageId) !== Number(draft.pageId)) {
+          throw new PermissionDeniedError('Não é permitido alterar o vínculo de página (pageId) de um rascunho existente.')
+        }
+
         const effectivePolicy = await policiesService.resolvePolicy(effectivePath)
-        const approvalMode = policiesService.normalizeApprovalMode(args.approvalMode || (draft && draft.approvalMode), effectivePolicy)
+        const lockTwoLevels = Boolean(
+          draft &&
+          draft.approvalMode === '2_levels' &&
+          [stateMachine.STATES.IN_REVIEW, stateMachine.STATES.AWAITING_APPROVAL].includes(draft.state)
+        )
+        const requestedApprovalMode = lockTwoLevels ?
+          '2_levels' :
+          (args.approvalMode || (draft && draft.approvalMode))
+        const approvalMode = policiesService.normalizeApprovalMode(requestedApprovalMode, effectivePolicy)
 
         let resolvedPageId = args.pageId || (draft && draft.pageId) || null
         let resolvedBaseHash = args.baseHash || (draft && draft.baseHash) || null
-        if (typeof WIKI !== 'undefined' && WIKI.models && WIKI.models.pages) {
+        if (typeof WIKI !== 'undefined' && WIKI.models && WIKI.models.pages && typeof WIKI.models.pages.query === 'function') {
+          let livePage = null
+          let lookupPerformed = false
           try {
-            let livePage = null
             if (resolvedPageId) {
-              livePage = await WIKI.models.pages.query().findById(resolvedPageId)
+              lookupPerformed = true
+              const pq = WIKI.models.pages.query()
+              livePage = typeof pq.findById === 'function' ?
+                await pq.findById(resolvedPageId) :
+                await pq.where({ id: resolvedPageId }).first()
             } else if (effectivePath) {
-              livePage = await WIKI.models.pages.query().where({ path: effectivePath }).first()
-            }
-            if (livePage) {
-              resolvedPageId = resolvedPageId || livePage.id
-              resolvedBaseHash = resolvedBaseHash || livePage.hash || null
+              const pq = WIKI.models.pages.query()
+              if (pq && (typeof pq.whereRaw === 'function' || typeof pq.where === 'function')) {
+                const candidates = typeof pq.whereRaw === 'function' ?
+                  await pq.whereRaw('LOWER(path) = ?', [String(effectivePath).toLowerCase()]) :
+                  await pq.where({ path: effectivePath })
+                const list = Array.isArray(candidates) ? candidates : (candidates ? [candidates] : [])
+                const normLocale = String(effectiveLocale).toLowerCase()
+                livePage = list.find(p => p && (!p.localeCode || String(p.localeCode).toLowerCase() === normLocale)) || null
+              }
             }
           } catch {
             // Ignored if pages table/model differs in mock
+          }
+
+          if (resolvedPageId && lookupPerformed) {
+            if (
+              !livePage ||
+              String(livePage.path || '').toLowerCase() !== String(effectivePath || '').toLowerCase() ||
+              (livePage.localeCode && String(livePage.localeCode).toLowerCase() !== String(effectiveLocale).toLowerCase())
+            ) {
+              throw new PermissionDeniedError('Página vinculada (pageId) não corresponde ao caminho ou idioma do rascunho.')
+            }
+            resolvedBaseHash = resolvedBaseHash || livePage.hash || null
+          } else if (livePage) {
+            resolvedPageId = resolvedPageId || livePage.id
+            resolvedBaseHash = resolvedBaseHash || livePage.hash || null
           }
         }
 
@@ -322,8 +457,8 @@ module.exports = {
         } else {
           draft = await DetranWfDraft.query().insert({
             pageId: resolvedPageId,
-            path: args.path,
-            locale: args.locale || 'pt-br',
+            path: effectivePath,
+            locale: effectiveLocale,
             title: args.title,
             description: args.description || null,
             content: args.content,
@@ -427,6 +562,27 @@ module.exports = {
     },
 
     /**
+     * Define target publication path for a new document draft
+     */
+    async setTargetPath(obj, args, context) {
+      try {
+        const user = getContextUser(context)
+        const formatted = await setTargetPathUseCase({
+          id: args.id,
+          targetPath: args.targetPath,
+          targetLocale: args.targetLocale,
+          user
+        })
+        return {
+          responseResult: graphHelper.generateSuccess('Caminho de publicação definido com sucesso.'),
+          draft: formatted
+        }
+      } catch (err) {
+        return graphHelper.generateError(err)
+      }
+    },
+
+    /**
      * Approve Step 1
      */
     async approveStep(obj, args, context) {
@@ -435,6 +591,7 @@ module.exports = {
         const formatted = await approveStepUseCase({
           id: args.id,
           comment: args.comment,
+          targetPath: args.targetPath,
           user
         })
         return {
@@ -455,6 +612,7 @@ module.exports = {
         const { draft: formatted, pageId } = await publishDraftUseCase({
           id: args.id,
           comment: args.comment,
+          targetPath: args.targetPath,
           user
         })
         return {
@@ -511,9 +669,6 @@ module.exports = {
         if (!user) {
           throw new PermissionDeniedError('Acesso não autenticado. Faça login para continuar.')
         }
-        if (!checkWorkflowAccess(user, ['write:pages', 'write:drafts', 'review:pages', 'approve:pages', 'manage:pages', 'manage:system'])) {
-          throw new PermissionDeniedError('Permissão insuficiente para alterar status de comentário.')
-        }
 
         const comment = await DetranWfComment.query().findById(args.id)
         if (!comment) {
@@ -521,6 +676,27 @@ module.exports = {
         }
 
         const draft = comment.draftId ? await DetranWfDraft.query().findById(comment.draftId) : null
+        if (!draft) {
+          throw new Error(`Draft for Comment #${args.id} not found`)
+        }
+
+        await hydrateDraftAuthorEmail(draft)
+        const isAuthor = isDraftAuthor(draft, user)
+        const isCommentAuthor = Boolean(comment.userId && Number(comment.userId) === Number(user.id))
+        const canReviewDraft = checkWorkflowAccess(
+          user,
+          ['review:pages', 'approve:pages', 'manage:pages', 'manage:system'],
+          { path: draft.path, locale: draft.locale }
+        )
+
+        if (
+          !canReviewDraft &&
+          !(isAuthor && checkWorkflowAccess(user, ['write:drafts', 'write:pages'], { path: draft.path, locale: draft.locale })) &&
+          !(isCommentAuthor && checkWorkflowAccess(user, ['write:drafts', 'write:pages'], { path: draft.path, locale: draft.locale }))
+        ) {
+          throw new PermissionDeniedError('Permissão insuficiente para alterar status de comentário neste rascunho.')
+        }
+
         let parsedAnchor = null
         if (comment.anchorText) {
           try {
@@ -534,14 +710,14 @@ module.exports = {
         const hasExplicitDecision = typeof args.decision === 'string' && args.decision.length > 0
         const isRedactionItem = Boolean(parsedAnchor && parsedAnchor.type === 'redaction')
 
-        if ((hasExplicitDecision || isRedactionItem) && draft) {
+        if (hasExplicitDecision || isRedactionItem) {
           if (draft.state === stateMachine.STATES.PUBLISHED || draft.state === stateMachine.STATES.ARCHIVED) {
             throw new InvalidTransitionError(draft.state, 'resolve_comment_decision', 'Não é possível decidir alterações em um documento já publicado ou arquivado.')
           }
-          if (draft.authorId && Number(draft.authorId) === Number(user.id)) {
+          if (isAuthor && !isSuperAdminUser(user)) {
             throw new PermissionDeniedError('O autor não pode aceitar ou recusar as alterações que ele mesmo realizou.')
           }
-          if (!checkWorkflowAccess(user, ['review:pages', 'approve:pages', 'manage:pages', 'manage:system'], { path: draft.path, locale: draft.locale })) {
+          if (!canReviewDraft) {
             throw new PermissionDeniedError('Permissão de revisor ou aprovador necessária para decidir sobre alterações.')
           }
         }
@@ -590,7 +766,8 @@ module.exports = {
         if (draft.state === stateMachine.STATES.PUBLISHED || draft.state === stateMachine.STATES.ARCHIVED) {
           throw new InvalidTransitionError(draft.state, 'set_suggestion_decision', 'Não é possível decidir alterações em um documento já publicado ou arquivado.')
         }
-        if (draft.authorId && Number(draft.authorId) === Number(user.id)) {
+        await hydrateDraftAuthorEmail(draft)
+        if (isDraftAuthor(draft, user) && !isSuperAdminUser(user)) {
           throw new PermissionDeniedError('O autor não pode aceitar ou recusar as alterações que ele mesmo realizou.')
         }
         if (!checkWorkflowAccess(user, ['review:pages', 'approve:pages', 'manage:pages', 'manage:system'], { path: draft.path, locale: draft.locale })) {

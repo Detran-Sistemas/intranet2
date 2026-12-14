@@ -688,7 +688,7 @@ export default {
                 kind: 'diagram',
                 from: { line: foundStart, ch: 3 },
                 to: { line: foundStart, ch: 10 },
-                text: 'Edit Diagram',
+                text: 'Editar Diagrama',
                 action: ((start, end) => {
                   return (ev) => {
                     this.cm.doc.setSelection({ line: start, ch: 0 }, { line: end, ch: 3 })
@@ -698,7 +698,7 @@ export default {
                       this.toggleModal(`editorModalDrawio`)
                     } catch (err) {
                       return this.$store.commit('showNotification', {
-                        message: 'Failed to process diagram data.',
+                        message: 'Falha ao processar os dados do diagrama.',
                         style: 'warning',
                         icon: 'warning'
                       })

@@ -118,7 +118,7 @@ export default {
 
     if (!resp) {
       return this.$store.commit('showNotification', {
-        message: 'Failed to fetch latest version.',
+        message: 'Falha ao buscar a versão mais recente.',
         style: 'warning',
         icon: 'warning'
       })

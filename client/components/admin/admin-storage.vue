@@ -87,7 +87,7 @@
             v-switch(
               dark
               color='blue lighten-5'
-              label='Active'
+              label='Ativo'
               v-model='target.isEnabled'
               hide-details
               inset
@@ -270,7 +270,7 @@ export default {
     async refresh() {
       await this.$apollo.queries.targets.refetch()
       this.$store.commit('showNotification', {
-        message: 'List of storage targets has been refreshed.',
+        message: 'Lista de destinos de armazenamento atualizada.',
         style: 'success',
         icon: 'cached'
       })
@@ -290,7 +290,7 @@ export default {
         }
       })
       this.$store.commit('showNotification', {
-        message: 'Storage configuration saved successfully.',
+        message: 'Configuração de armazenamento salva com sucesso.',
         style: 'success',
         icon: 'check'
       })
@@ -298,7 +298,7 @@ export default {
     },
     getDefaultSchedule(val) {
       if (!val) { return 'N/A' }
-      return moment.duration(val).format('y [years], M [months], d [days], h [hours], m [minutes]')
+      return moment.duration(val).format('y [ano(s)], M [mês(es)], d [dia(s)], h [hora(s)], m [minuto(s)]')
     },
     async executeAction(targetKey, handler) {
       this.$store.commit(`loadingStart`, 'admin-storage-executeaction')
@@ -313,7 +313,7 @@ export default {
           }
         })
         this.$store.commit('showNotification', {
-          message: 'Action completed.',
+          message: 'Ação concluída.',
           style: 'success',
           icon: 'check'
         })

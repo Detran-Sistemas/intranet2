@@ -9,10 +9,10 @@
               v-avatar(size='48', color='green lighten-5', class='mr-4 detran-hero-avatar')
                 v-icon(color='primary', size='32') mdi-clipboard-flow-outline
               div
-                .overline.detran-green-text GOVERNANÇA & FLUXO DE APROVAÇÃO
-                .headline.font-weight-bold.detran-hero-title Central de Tarefas Institucional
+                .overline.detran-green-text NOSSO ESPAÇO DE COLABORAÇÃO
+                .headline.font-weight-bold.detran-hero-title Central de Colaboração
                 .caption.grey--text.text--darken-1
-                  | Gestão de rascunhos, revisões técnicas e homologações oficiais da Intranet Detran-MG
+                  | Acompanhe rascunhos, troque revisões com colegas e ajude a manter nossos conteúdos sempre atualizados
           v-col.text-md-right(cols='12', md='4')
             v-btn(
               outlined
@@ -24,13 +24,14 @@
               v-icon(left, small) mdi-refresh
               | Atualizar Fila
             v-btn(
+              v-if='canCreateDocument'
               depressed
               color='primary'
               class='white--text detran-btn-primary'
-              href='/'
+              @click='createNewDocument'
             )
               v-icon(left, small) mdi-plus
-              | Novo Documento
+              | Compartilhar Novo Conteúdo
 
     //- Cards de Indicadores (KPIs)
     v-container.pt-4.pb-2
@@ -44,7 +45,7 @@
               div
                 .display-1.font-weight-bold(:class='stats.pendingCount > 0 ? "amber--text text--darken-4" : "grey--text text--darken-2"')
                   | {{ stats.pendingCount }}
-                .caption.font-weight-medium.grey--text.text--darken-2 Aguardando Minha Ação
+                .caption.font-weight-medium.grey--text.text--darken-2 Aguardando Minha Colaboração
               v-spacer
               v-icon(small, color='grey') mdi-chevron-right
 
@@ -57,7 +58,7 @@
               div
                 .display-1.font-weight-bold.blue--text.text--darken-3
                   | {{ stats.myDraftsCount }}
-                .caption.font-weight-medium.grey--text.text--darken-2 Meus Documentos em Tramitação
+                .caption.font-weight-medium.grey--text.text--darken-2 Minhas Contribuições em Andamento
               v-spacer
               v-icon(small, color='grey') mdi-chevron-right
 
@@ -70,7 +71,7 @@
               div
                 .display-1.font-weight-bold(:class='stats.expiringCount > 0 ? "deep-orange--text text--darken-3" : "grey--text text--darken-2"')
                   | {{ stats.expiringCount }}
-                .caption.font-weight-medium.grey--text.text--darken-2 Normativos a Vencer (Revisão Periódica)
+                .caption.font-weight-medium.grey--text.text--darken-2 Conteúdos para Atualizar (Revisão Periódica)
               v-spacer
               v-icon(small, color='grey') mdi-chevron-right
 
@@ -82,7 +83,7 @@
           v-tabs(v-model='activeTab', color='primary', slider-color='primary', show-arrows)
             v-tab
               v-icon(left, small) mdi-tray-full
-              | Aguardando Minha Ação
+              | Aguardando Minha Colaboração
               v-chip.ml-2(
                 x-small
                 :color='stats.pendingCount > 0 ? "amber lighten-4" : "grey lighten-3"'
@@ -91,12 +92,12 @@
 
             v-tab
               v-icon(left, small) mdi-file-document-multiple-outline
-              | Meus Documentos Enviados
+              | Minhas Contribuições
               v-chip.ml-2(x-small, color='grey lighten-3', text-color='grey darken-2') {{ stats.myDraftsCount }}
 
             v-tab
               v-icon(left, small) mdi-shield-refresh-outline
-              | Histórico / Publicados &amp; Normativos
+              | Publicados &amp; Atualizações Periódicas
               v-chip.ml-2(
                 x-small
                 :color='stats.expiringCount > 0 ? "deep-orange lighten-5" : "grey lighten-3"'
@@ -133,9 +134,9 @@
               template(v-if='filteredPendingTasks.length === 0')
                 v-card.pa-8.text-center(flat, color='transparent')
                   v-icon(size='64', color='green lighten-2') mdi-check-circle-outline
-                  .headline.font-weight-bold.detran-green-text.mt-3 Nenhuma Pendência Atribuída
+                  .headline.font-weight-bold.detran-green-text.mt-3 Tudo em Dia por Aqui!
                   .body-2.grey--text.mt-1
-                    | Você está em dia! Não há documentos aguardando sua revisão técnica ou homologação.
+                    | Não há conteúdos aguardando sua revisão ou publicação neste momento.
                   .mt-4
                     v-btn(outlined, color='primary', small, @click='loadDashboardData')
                       v-icon(left, small) mdi-refresh
@@ -179,9 +180,10 @@
                           | {{ draft.description }}
 
                         .caption.grey--text.mt-2
-                          v-icon(x-small, class='mr-1') mdi-account-circle-outline
-                          | Autor: #[strong {{ draft.authorName || 'Servidor' }}]
-                          span.mx-2 •
+                          template(v-if='canViewAuthors && draft.authorName')
+                            v-icon(x-small, class='mr-1') mdi-account-circle-outline
+                            | Autor: #[strong {{ draft.authorName }}]
+                            span.mx-2 •
                           v-icon(x-small, class='mr-1') mdi-calendar-clock
                           | Submetido em: {{ draft.updatedAt | moment('DD/MM/YYYY [às] HH:mm') }}
                           span.mx-2(v-if='draft.comments && draft.comments.length') •
@@ -207,13 +209,19 @@
               template(v-if='filteredMyDrafts.length === 0')
                 v-card.pa-8.text-center(flat, color='transparent')
                   v-icon(size='64', color='grey lighten-1') mdi-file-document-outline
-                  .headline.grey--text.text--darken-2.mt-3 Nenhum Rascunho Registrado
+                  .headline.grey--text.text--darken-2.mt-3 Nenhuma Contribuição em Aberto
                   .body-2.grey--text.mt-1
-                    | Você ainda não possui documentos em tramitação. Comece criando um novo rascunho institucional!
+                    | Você ainda não tem rascunhos em andamento. Que tal compartilhar uma dica ou manual com os colegas?
                   .mt-4
-                    v-btn(depressed, color='primary', href='/', class='white--text detran-btn-primary')
+                    v-btn(
+                      v-if='canCreateDocument'
+                      depressed
+                      color='primary'
+                      class='white--text detran-btn-primary'
+                      @click='createNewDocument'
+                    )
                       v-icon(left, small) mdi-plus
-                      | Iniciar Novo Documento
+                      | Começar a Escrever
 
               template(v-else)
                 v-card.mb-3(
@@ -248,7 +256,7 @@
                           outlined
                           class='my-2 py-1 caption'
                         )
-                          | O revisor solicitou correções neste documento. Clique abaixo para editar e reenviar.
+                          | Um colega sugeriu melhorias neste conteúdo. Clique abaixo para ajustar e reenviar.
 
                         .caption.grey--text.mt-1
                           v-icon(x-small, class='mr-1') mdi-calendar-clock
@@ -296,15 +304,15 @@
                 .d-flex.align-center
                   v-icon(color='primary', class='mr-2') mdi-shield-check-outline
                   .caption.detran-green-text
-                    strong Política de Governança Detran-MG:
-                    | &nbsp;Instruções e portarias exigem revisão anual de vigência (ciclo de 12 meses) para garantir alinhamento com a legislação vigente.
+                    strong Cuidado Contínuo com Nossa Base:
+                    | &nbsp;Nossos manuais e instruções passam por revisão anual (12 meses) para continuarem úteis e confiáveis para toda a equipe.
 
               template(v-if='filteredExpiringNorms.length === 0')
                 v-card.pa-8.text-center(flat, color='transparent')
                   v-icon(size='64', color='green lighten-2') mdi-shield-check
-                  .headline.font-weight-bold.detran-green-text.mt-3 Todos os Normativos Vigentes
+                  .headline.font-weight-bold.detran-green-text.mt-3 Tudo Atualizado e em Dia
                   .body-2.grey--text.mt-1
-                    | Não há atos normativos ou resoluções com revisão periódica pendente ou vencendo nos próximos 60 dias.
+                    | Não há conteúdos ou instruções precisando de revisão nos próximos 60 dias.
 
               template(v-else)
                 v-card.mb-3(
@@ -335,9 +343,9 @@
                         .caption.grey--text.mt-1
                           v-icon(x-small, class='mr-1') mdi-calendar-range
                           | Vencimento do ciclo: {{ norm.reviewDueDate | moment('DD/MM/YYYY') }}
-                          span.mx-2 •
-                          v-icon(x-small, class='mr-1') mdi-account-circle-outline
-                          | Responsável: {{ norm.authorName || 'Área Técnica' }}
+                          span.mx-2(v-if='canViewAuthors && norm.authorName') •
+                          v-icon(v-if='canViewAuthors && norm.authorName', x-small, class='mr-1') mdi-account-circle-outline
+                          span(v-if='canViewAuthors && norm.authorName') Responsável: {{ norm.authorName }}
 
                       v-col.text-md-right(cols='12', md='4')
                         v-btn.mr-2(
@@ -488,6 +496,12 @@ import {
   partitionDashboardDrafts,
   getTab2DraftActions
 } from '../../store/detran-workflow-dashboard'
+import {
+  hasDocumentCreatePermission,
+  buildOneClickNewDraftUrl
+} from '../../themes/default/components/transparent-editor/utils/editor-controller'
+
+/* global siteConfig */
 /*
   getUrgencyLevel,
   calculateDashboardStats
@@ -520,6 +534,26 @@ export default {
     }
   },
   computed: {
+    userPermissions() {
+      const getterPerms = this.$store && typeof this.$store.get === 'function' ? this.$store.get('user/permissions') : null
+      if (Array.isArray(getterPerms)) return getterPerms
+      const statePerms = this.$store && this.$store.state && this.$store.state.user && this.$store.state.user.permissions
+      return Array.isArray(statePerms) ? statePerms : []
+    },
+
+    canCreateDocument() {
+      return hasDocumentCreatePermission(this.userPermissions)
+    },
+
+    canViewAuthors() {
+      return ['review:pages', 'approve:pages', 'manage:pages', 'manage:system'].some(p => this.userPermissions.includes(p))
+    },
+
+    currentLocale() {
+      const storeLocale = this.$store && typeof this.$store.get === 'function' ? this.$store.get('user/localeCode') : null
+      return (typeof siteConfig !== 'undefined' && siteConfig && siteConfig.lang) || storeLocale || 'pt-br'
+    },
+
     stats() {
       return calculateDashboardStats({
         pendingTasks: this.pendingTasks,
@@ -548,6 +582,11 @@ export default {
     this.loadDashboardData()
   },
   methods: {
+    createNewDocument() {
+      if (!this.canCreateDocument) return
+      window.location.assign(buildOneClickNewDraftUrl(this.currentLocale))
+    },
+
     filterBySearch(list) {
       if (!this.searchFilter || !this.searchFilter.trim()) {
         return list
@@ -684,7 +723,7 @@ export default {
         this.$store.commit('showNotification', {
           style: 'red',
           icon: 'alert',
-          message: err.message || 'Erro ao carregar dados da Central de Tarefas.'
+          message: err.message || 'Erro ao carregar dados da Central de Colaboração.'
         })
       } finally {
         this.loading = false

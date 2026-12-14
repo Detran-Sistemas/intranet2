@@ -238,7 +238,7 @@
                             span.text-caption.font-weight-bold.text-uppercase(:class='task.state === "changes_requested" ? "amber--text text--darken-4" : "blue--text text--darken-3"') {{ task.state === "changes_requested" ? "Devolvido para Ajustes" : "Validação Pendente" }}
                             span.text-caption(:class='task.state === "changes_requested" ? "amber--text text--darken-4 font-weight-bold" : "grey--text"') {{ task.state === "changes_requested" ? "Ajustar" : "Pendente" }}
                           .caption.font-weight-bold.text-truncate {{ task.title || task.path }}
-                          .text-caption.grey--text.text--darken-1.text-truncate {{ task.state === "changes_requested" ? (task.lastComment ? "Motivo: " + task.lastComment : "Revisor solicitou ajustes") : ("Autor: " + (task.authorName || "Servidor")) }}
+                          .text-caption.grey--text.text--darken-1.text-truncate {{ task.state === "changes_requested" ? (task.lastComment ? "Motivo: " + task.lastComment : "Revisor solicitou ajustes") : (canViewAuthors ? ("Autor: " + (task.authorName || "Servidor")) : "Validação em andamento") }}
                   template(v-else)
                     .pa-6.text-center.grey--text
                       v-icon.mb-2(size='36', color='grey lighten-2') mdi-bell-check-outline
@@ -385,6 +385,12 @@ export default {
     pictureUrl: get('user/pictureUrl'),
     isAuthenticated: get('user/authenticated'),
     permissions: get('user/permissions'),
+    canViewAuthors () {
+      const uid = this.$store && typeof this.$store.get === 'function' ? this.$store.get('user/id') : 0
+      if (Number(uid) === 1) return true
+      const perms = Array.isArray(this.permissions) ? this.permissions : []
+      return ['review:pages', 'approve:pages', 'manage:pages', 'manage:system'].some(p => perms.includes(p))
+    },
     picture () {
       if (this.pictureUrl && this.pictureUrl.length > 1) {
         return {
@@ -594,7 +600,7 @@ export default {
       // window.location.assign(`/f`)
       this.$store.commit('showNotification', {
         style: 'indigo',
-        message: `Coming soon...`,
+        message: `Em breve...`,
         icon: 'ferry'
       })
     },

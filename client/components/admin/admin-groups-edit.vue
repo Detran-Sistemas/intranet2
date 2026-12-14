@@ -15,28 +15,28 @@
               v-btn.ml-3(color='red', icon, outlined, v-on='on')
                 v-icon(color='red') mdi-trash-can-outline
             v-card
-              .dialog-header.is-red Delete Group?
-              v-card-text.pa-4 Are you sure you want to delete group #[strong {{ group.name }}]? All users will be unassigned from this group.
+              .dialog-header.is-red Excluir Grupo?
+              v-card-text.pa-4 Tem certeza de que deseja excluir o grupo #[strong {{ group.name }}]? Todos os usuários serão desvinculados deste grupo.
               v-card-actions
                 v-spacer
-                v-btn(text, @click='deleteGroupDialog = false') Cancel
-                v-btn(color='red', dark, @click='deleteGroup') Delete
+                v-btn(text, @click='deleteGroupDialog = false') Cancelar
+                v-btn(color='red', dark, @click='deleteGroup') Excluir
           v-btn.ml-3(color='success', large, depressed, @click='updateGroup')
             v-icon(left) mdi-check
-            span Update Group
+            span Atualizar Grupo
         v-card.mt-3
           v-tabs.grad-tabs(v-model='tab', :color='$vuetify.theme.dark ? `blue` : `primary`', fixed-tabs, show-arrows, icons-and-text)
             v-tab(key='settings')
-              span Settings
+              span Configurações
               v-icon mdi-cog-box
             v-tab(key='permissions')
-              span Permissions
+              span Permissões
               v-icon mdi-lock-pattern
             v-tab(key='rules')
-              span Page Rules
+              span Regras de Página
               v-icon mdi-file-lock
             v-tab(key='users')
-              span Users
+              span Usuários
               v-icon mdi-account-group
 
             v-tab-item(key='settings', :transition='false', :reverse-transition='false')
@@ -49,13 +49,13 @@
                       outlined
                       :value='true'
                       icon='mdi-lock-outline'
-                      ) This is a system group and its settings cannot be modified.
+                      ) Este é um grupo do sistema e suas configurações não podem ser modificadas.
                   v-divider
                 v-card-text
                   v-text-field(
                     outlined
                     v-model='group.name'
-                    label='Group Name'
+                    label='Nome do Grupo'
                     hide-details
                     prepend-icon='mdi-account-group'
                     style='max-width: 600px;'
@@ -67,9 +67,9 @@
                     v-text-field(
                       outlined
                       v-model='group.redirectOnLogin'
-                      label='Redirect on Login'
+                      label='Redirecionar após Login'
                       persistent-hint
-                      hint='The path / URL where the user will be redirected upon successful login.'
+                      hint='O caminho / URL para onde o usuário será redirecionado após fazer login com sucesso.'
                       prepend-icon='mdi-arrow-top-left-thick'
                       append-icon='mdi-folder-search'
                       @click:append='selectPage'
@@ -88,7 +88,7 @@
 
           v-card-chin
             v-spacer
-            .caption.grey--text.pr-2 Group ID #[strong {{group.id}}]
+            .caption.grey--text.pr-2 ID do Grupo #[strong {{group.id}}]
 
     page-selector(mode='select', v-model='selectPageModal', :open-handler='selectPageHandle', path='home', :locale='currentLang')
 </template>
@@ -175,7 +175,7 @@ export default {
         })
         this.$store.commit('showNotification', {
           style: 'success',
-          message: `Group changes have been saved.`,
+          message: `Alterações do grupo salvas com sucesso.`,
           icon: 'check'
         })
       } catch (err) {
@@ -209,7 +209,7 @@ export default {
         })
         this.$store.commit('showNotification', {
           style: 'success',
-          message: `Group ${this.group.name} has been deleted.`,
+          message: `Grupo ${this.group.name} excluído com sucesso.`,
           icon: 'delete'
         })
         this.$router.replace('/groups')

@@ -13,7 +13,7 @@
         span.detran-footer__innovation Coordenadoria de Inovação
         span.detran-footer__sep(aria-hidden='true') |
       template(v-else)
-        span.detran-footer__copy © {{ currentYear }} Detran-MG. Todos os direitos reservados.
+        span.detran-footer__copy © {{ currentYear }} Detran-MG • Nossa Intranet Corporativa — Construída de forma colaborativa pelos nossos servidores.
         span.detran-footer__sep(aria-hidden='true') •
         span.detran-footer__innovation Coordenadoria de Inovação
         span.detran-footer__sep(aria-hidden='true') |

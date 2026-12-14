@@ -314,7 +314,7 @@ export default {
             this.$vuetify.goTo(`#comment-post-id-${_.get(resp, 'data.comments.create.id', 0)}`, this.scrollOpts)
           })
         } else {
-          throw new Error(_.get(resp, 'data.comments.create.responseResult.message', 'An unexpected error occurred.'))
+          throw new Error(_.get(resp, 'data.comments.create.responseResult.message', 'Ocorreu um erro inesperado.'))
         }
       } catch (err) {
         this.$store.commit('showNotification', {
@@ -348,7 +348,7 @@ export default {
         })
         this.commentEditContent = _.get(results, 'data.comments.single.content', null)
         if (this.commentEditContent === null) {
-          throw new Error('Failed to load comment content.')
+          throw new Error('Falha ao carregar o conteúdo do comentário.')
         }
       } catch (err) {
         console.warn(err)
@@ -415,12 +415,12 @@ export default {
           })
 
           const cm = _.find(this.comments, ['id', this.commentEditId])
-          cm.render = _.get(resp, 'data.comments.update.render', '-- Failed to load updated comment --')
+          cm.render = _.get(resp, 'data.comments.update.render', '-- Falha ao carregar o comentário atualizado --')
           cm.updatedAt = (new Date()).toISOString()
 
           this.editCommentCancel()
         } else {
-          throw new Error(_.get(resp, 'data.comments.delete.responseResult.message', 'An unexpected error occurred.'))
+          throw new Error(_.get(resp, 'data.comments.delete.responseResult.message', 'Ocorreu um erro inesperado.'))
         }
       } catch (err) {
         console.warn(err)
@@ -482,7 +482,7 @@ export default {
 
           this.comments = _.reject(this.comments, ['id', this.commentToDelete.id])
         } else {
-          throw new Error(_.get(resp, 'data.comments.delete.responseResult.message', 'An unexpected error occurred.'))
+          throw new Error(_.get(resp, 'data.comments.delete.responseResult.message', 'Ocorreu um erro inesperado.'))
         }
       } catch (err) {
         this.$store.commit('showNotification', {

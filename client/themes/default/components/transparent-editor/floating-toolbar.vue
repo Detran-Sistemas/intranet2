@@ -242,8 +242,8 @@ export default {
   &__pill {
     display: inline-flex;
     align-items: center;
-    gap: 4px;
-    padding: 4px 5px;
+    gap: 6px;
+    padding: 5px 7px;
     border-radius: 12px;
     background: rgba(15, 23, 42, 0.92);
     backdrop-filter: blur(12px);
@@ -260,7 +260,7 @@ export default {
   &__group {
     display: inline-flex;
     align-items: center;
-    gap: 2px;
+    gap: 3px;
   }
 
   &__divider {
@@ -278,7 +278,7 @@ export default {
     border: 1px solid transparent;
     background: transparent;
     color: #e2e8f0;
-    height: 28px;
+    height: 30px;
     border-radius: 8px;
     display: inline-flex;
     align-items: center;
@@ -307,12 +307,12 @@ export default {
   }
 
   &__icon-btn {
-    width: 28px;
+    width: 30px;
     padding: 0;
 
     &.is-close {
-      width: 24px;
-      height: 24px;
+      width: 26px;
+      height: 26px;
       color: #94a3b8;
 
       &:hover {
@@ -322,16 +322,16 @@ export default {
   }
 
   &__text-btn {
-    padding: 0 8px;
-    font-size: 11.5px;
+    padding: 0 9px;
+    font-size: 12px;
     font-weight: 700;
     letter-spacing: 0.02em;
   }
 
   &__chip-btn {
-    gap: 4px;
-    padding: 0 8px;
-    font-size: 11.5px;
+    gap: 5px;
+    padding: 0 9px;
+    font-size: 12px;
     font-weight: 600;
 
     &.is-info {

@@ -56,6 +56,13 @@ type DetranWorkflowQuery {
   # Get effective policy for a given document path
   policy(path: String!): DetranWorkflowPolicy @auth(requires: ["read:pages", "manage:system"])
 
+  # Check path availability, format validity, reserved prefixes, and collisions
+  checkPathAvailability(
+    path: String!
+    locale: String
+    excludeDraftId: Int
+  ): DetranWorkflowPathCheck! @auth(requires: ["read:pages", "write:drafts", "write:pages", "review:pages", "approve:pages", "manage:pages", "manage:system"])
+
   # Get workflow configuration and feature flag
   config: DetranWorkflowConfig! @auth(requires: ["read:pages", "manage:system"])
 }
@@ -101,16 +108,25 @@ type DetranWorkflowMutation {
     comment: String!
   ): DetranWorkflowDraftResponse @auth(requires: ["review:pages", "approve:pages", "manage:pages", "manage:system"])
 
+  # Define target publication path for a new document draft
+  setTargetPath(
+    id: Int!
+    targetPath: String!
+    targetLocale: String
+  ): DetranWorkflowDraftResponse! @auth(requires: ["review:pages", "approve:pages", "manage:pages", "manage:system"])
+
   # Approve step 1 in a 2-level workflow (in_review -> awaiting_approval)
   approveStep(
     id: Int!
     comment: String
+    targetPath: String
   ): DetranWorkflowDraftResponse @auth(requires: ["review:pages", "approve:pages", "manage:pages", "manage:system"])
 
   # Publish document officially (homologates and updates pages core model)
   publish(
     id: Int!
     comment: String
+    targetPath: String
   ): DetranWorkflowPublishResponse @auth(requires: ["approve:pages", "manage:pages", "manage:system"])
 
   # Add line-anchored review comment
@@ -263,4 +279,16 @@ type DetranWorkflowConfigResponse {
 type DetranWorkflowPolicyResponse {
   responseResult: ResponseStatus
   policy: DetranWorkflowPolicy
+}
+
+type DetranWorkflowPathCheck {
+  valid: Boolean!
+  available: Boolean!
+  isTemporary: Boolean!
+  isReserved: Boolean!
+  hasCollision: Boolean!
+  normalizedPath: String
+  reason: String
+  conflictingPageId: Int
+  resolvedPolicy: DetranWorkflowPolicy
 }

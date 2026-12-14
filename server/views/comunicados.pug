@@ -1,0 +1,10 @@
+extends master.pug
+
+block body
+  #root
+    comunicados(
+      locale=locale || config.lang.code
+      sidebar=Buffer.from(JSON.stringify(sidebar || [])).toString('base64')
+      nav-mode=config.nav.mode
+      :can-publish=canPublish ? 'true' : 'false'
+    )

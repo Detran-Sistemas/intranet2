@@ -9,6 +9,7 @@ const KnexSessionStore = require('connect-session-knex')(session)
 const favicon = require('serve-favicon')
 const path = require('path')
 const _ = require('lodash')
+const { securityAuditHttpMiddleware } = require('./helpers/security-audit-logger')
 
 /* global WIKI */
 
@@ -86,6 +87,7 @@ module.exports = async () => {
   }))
   app.use(WIKI.auth.passport.initialize())
   app.use(WIKI.auth.authenticate)
+  app.use(securityAuditHttpMiddleware())
 
   // ----------------------------------------
   // GraphQL Server

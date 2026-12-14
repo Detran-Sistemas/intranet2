@@ -43,7 +43,7 @@ export default {
     },
     title: {
       type: String,
-      default: 'Untitled Page'
+      default: 'Página sem título'
     },
     description: {
       type: String,
@@ -77,14 +77,14 @@ export default {
     clip.on('success', () => {
       this.$store.commit('showNotification', {
         style: 'success',
-        message: `URL copied successfully`,
+        message: `URL copiada com sucesso`,
         icon: 'content-copy'
       })
     })
     clip.on('error', () => {
       this.$store.commit('showNotification', {
         style: 'red',
-        message: `Failed to copy to clipboard`,
+        message: `Falha ao copiar para a área de transferência`,
         icon: 'alert'
       })
     })

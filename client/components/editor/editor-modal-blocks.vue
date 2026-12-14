@@ -35,14 +35,14 @@ export default {
       blocks: [
         {
           key: 'childlist',
-          title: 'List Children Pages',
-          description: 'Display a links list of all children of this page.',
+          title: 'Listar Subpáginas',
+          description: 'Exibe uma lista com links de todas as páginas filhas desta página.',
           icon: 'mdi-format-list-text'
         },
         {
           key: 'tabs',
-          title: 'Tabs',
-          description: 'Organize content within tabs.',
+          title: 'Abas',
+          description: 'Organiza o conteúdo em abas.',
           icon: 'mdi-tab'
         }
       ]

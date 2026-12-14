@@ -19,7 +19,7 @@
             v-spacer
             v-btn(outline, small)
               v-icon.mr-2 add
-              span New
+              span Novo
           v-list(two-line, dense).py-0
             template(v-for='(str, idx) in hooks')
               v-list-item(:key='str.key', @click='selectedHook = str.key')
@@ -44,7 +44,7 @@
               .caption.pt-3 {{hook.description}}
               .caption.pb-3: a(:href='hook.website') {{hook.website}}
               .body-2(v-if='hook.isEnabled')
-                span This hook is
+                span Este webhook está ativo
 
 </template>
 
@@ -90,7 +90,7 @@ export default {
         })
         this.$store.commit('showNotification', {
           style: 'success',
-          message: 'Configuration saved successfully.',
+          message: 'Configuração salva com sucesso.',
           icon: 'check'
         })
       } catch (err) {

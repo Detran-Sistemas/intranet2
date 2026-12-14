@@ -1,5 +1,7 @@
 const _ = require('lodash')
 const graphHelper = require('../../helpers/graph')
+const { assertDirectPagePublishAllowed, checkWorkflowAccess } = require('../../detran/workflow/use-cases')
+const { canViewAuthors, redactAuthorFields } = require('../../detran/author-visibility')
 
 /* global WIKI */
 
@@ -16,15 +18,17 @@ module.exports = {
      */
     async history(obj, args, context, info) {
       const page = await WIKI.models.pages.query().select('path', 'localeCode').findById(args.id)
-      if (WIKI.auth.checkAccess(context.req.user, ['read:history'], {
+      const pageCtx = {
         path: page.path,
         locale: page.localeCode
-      })) {
-        return WIKI.models.pageHistory.getHistory({
+      }
+      if (WIKI.auth.checkAccess(context.req.user, ['read:history'], pageCtx)) {
+        const historyResult = await WIKI.models.pageHistory.getHistory({
           pageId: args.id,
           offsetPage: args.offsetPage || 0,
           offsetSize: args.offsetSize || 100
         })
+        return redactAuthorFields(historyResult, canViewAuthors(context.req.user, pageCtx))
       } else {
         throw new WIKI.Error.PageHistoryForbidden()
       }
@@ -34,14 +38,16 @@ module.exports = {
      */
     async version(obj, args, context, info) {
       const page = await WIKI.models.pages.query().select('path', 'localeCode').findById(args.pageId)
-      if (WIKI.auth.checkAccess(context.req.user, ['read:history'], {
+      const pageCtx = {
         path: page.path,
         locale: page.localeCode
-      })) {
-        return WIKI.models.pageHistory.getVersion({
+      }
+      if (WIKI.auth.checkAccess(context.req.user, ['read:history'], pageCtx)) {
+        const versionResult = await WIKI.models.pageHistory.getVersion({
           pageId: args.pageId,
           versionId: args.versionId
         })
+        return redactAuthorFields(versionResult, canViewAuthors(context.req.user, pageCtx))
       } else {
         throw new WIKI.Error.PageHistoryForbidden()
       }
@@ -152,17 +158,27 @@ module.exports = {
     async single (obj, args, context, info) {
       let page = await WIKI.models.pages.getPageFromDb(args.id)
       if (page) {
-        if (WIKI.auth.checkAccess(context.req.user, ['manage:pages', 'delete:pages'], {
+        const user = context && context.req && context.req.user
+        const pageCtx = {
           path: page.path,
-          locale: page.localeCode
-        })) {
-          return {
+          locale: page.localeCode,
+          tags: _.get(page, 'tags', [])
+        }
+        const canRead = Boolean(user && WIKI.auth.checkAccess(user, ['read:pages'], pageCtx))
+        const canEditOrWorkflow = Boolean(
+          user && (
+            WIKI.auth.checkAccess(user, ['write:pages', 'manage:pages', 'delete:pages'], pageCtx) ||
+            checkWorkflowAccess(user, ['write:drafts', 'review:pages', 'approve:pages'], pageCtx)
+          )
+        )
+        if (canRead && canEditOrWorkflow) {
+          return redactAuthorFields({
             ...page,
             locale: page.localeCode,
             editor: page.editorKey,
-            scriptJs: page.extra.js,
-            scriptCss: page.extra.css
-          }
+            scriptJs: _.get(page, 'extra.js', ''),
+            scriptCss: _.get(page, 'extra.css', '')
+          }, canViewAuthors(user, pageCtx))
         } else {
           throw new WIKI.Error.PageViewForbidden()
         }
@@ -173,20 +189,30 @@ module.exports = {
     async singleByPath(obj, args, context, info) {
       let page = await WIKI.models.pages.getPageFromDb({
         path: args.path,
-        locale: args.locale,
-      });
+        locale: args.locale
+      })
       if (page) {
-        if (WIKI.auth.checkAccess(context.req.user, ['manage:pages', 'delete:pages'], {
+        const user = context && context.req && context.req.user
+        const pageCtx = {
           path: page.path,
-          locale: page.localeCode
-        })) {
-          return {
+          locale: page.localeCode,
+          tags: _.get(page, 'tags', [])
+        }
+        const canRead = Boolean(user && WIKI.auth.checkAccess(user, ['read:pages'], pageCtx))
+        const canEditOrWorkflow = Boolean(
+          user && (
+            WIKI.auth.checkAccess(user, ['write:pages', 'manage:pages', 'delete:pages'], pageCtx) ||
+            checkWorkflowAccess(user, ['write:drafts', 'review:pages', 'approve:pages'], pageCtx)
+          )
+        )
+        if (canRead && canEditOrWorkflow) {
+          return redactAuthorFields({
             ...page,
             locale: page.localeCode,
             editor: page.editorKey,
-            scriptJs: page.extra.js,
-            scriptCss: page.extra.css
-          }
+            scriptJs: _.get(page, 'extra.js', ''),
+            scriptCss: _.get(page, 'extra.css', '')
+          }, canViewAuthors(user, pageCtx))
         } else {
           throw new WIKI.Error.PageViewForbidden()
         }
@@ -395,6 +421,11 @@ module.exports = {
      */
     async create(obj, args, context) {
       try {
+        assertDirectPagePublishAllowed(
+          context && context.req && context.req.user,
+          { path: args.path, locale: args.locale },
+          args.isPublished !== false
+        )
         const page = await WIKI.models.pages.createPage({
           ...args,
           user: context.req.user
@@ -412,6 +443,21 @@ module.exports = {
      */
     async update(obj, args, context) {
       try {
+        let targetPage = null
+        if (args.id && WIKI.models && WIKI.models.pages && typeof WIKI.models.pages.query === 'function') {
+          try {
+            const q = WIKI.models.pages.query()
+            targetPage = typeof q.findById === 'function' ? await q.findById(args.id) : await q.where({ id: args.id }).first()
+          } catch {}
+        }
+        const effectivePath = args.path || (targetPage && targetPage.path)
+        const effectiveLocale = args.locale || (targetPage && targetPage.localeCode)
+        const targetPublished = (args.isPublished !== false) || Boolean(targetPage && targetPage.isPublished)
+        assertDirectPagePublishAllowed(
+          context && context.req && context.req.user,
+          { path: effectivePath, locale: effectiveLocale },
+          targetPublished
+        )
         const page = await WIKI.models.pages.updatePage({
           ...args,
           user: context.req.user
@@ -586,6 +632,12 @@ module.exports = {
         })) {
           throw new WIKI.Error.PageRestoreForbidden()
         }
+
+        assertDirectPagePublishAllowed(
+          context && context.req && context.req.user,
+          { path: page.path, locale: page.localeCode },
+          Boolean(page.isPublished !== false)
+        )
 
         const targetVersion = await WIKI.models.pageHistory.getVersion({ pageId: args.pageId, versionId: args.versionId })
         if (!targetVersion) {

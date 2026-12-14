@@ -105,18 +105,16 @@ class PoliciesService {
       }
     }
 
-    if (!path) {
-      return { ...DEFAULT_POLICY }
-    }
+    const targetPath = (path && String(path).trim()) ? String(path) : '/'
 
     try {
-      const matched = await DetranWfPolicy.getMatchingPolicy(path)
+      const matched = await DetranWfPolicy.getMatchingPolicy(targetPath)
       if (matched) {
         return {
           id: matched.id,
           pathPrefix: matched.pathPrefix,
           approvalLevels: matched.approvalLevels || 1,
-          reviewIntervalDays: matched.reviewIntervalDays !== undefined ? matched.reviewIntervalDays : 365,
+          reviewIntervalDays: (matched.reviewIntervalDays !== undefined && matched.reviewIntervalDays !== null) ? matched.reviewIntervalDays : 365,
           autoArchiveOnExpire: Boolean(matched.autoArchiveOnExpire)
         }
       }
@@ -139,10 +137,13 @@ class PoliciesService {
    * @returns {Promise<Object>}
    */
   async setPolicy(data) {
-    const rawPrefix = (data.pathPrefix || '/').trim()
-    const pathPrefix = rawPrefix.startsWith('/') ? rawPrefix : `/${rawPrefix}`
+    const pathPrefix = DetranWfPolicy.normalizePrefix(data.pathPrefix || '/')
     const approvalLevels = Math.min(2, Math.max(1, Number(data.approvalLevels) || 1))
-    const reviewIntervalDays = data.reviewIntervalDays !== undefined ? Math.max(0, Number(data.reviewIntervalDays)) : 365
+    const hasInterval = data.reviewIntervalDays !== undefined &&
+      data.reviewIntervalDays !== null &&
+      String(data.reviewIntervalDays).trim() !== '' &&
+      Number.isFinite(Number(data.reviewIntervalDays))
+    const reviewIntervalDays = hasInterval ? Math.max(0, Number(data.reviewIntervalDays)) : 365
     const autoArchiveOnExpire = Boolean(data.autoArchiveOnExpire)
 
     const payload = {
@@ -157,8 +158,9 @@ class PoliciesService {
       return DetranWfPolicy.query().findById(data.id)
     }
 
-    // Check if a policy with the same prefix already exists
-    const existing = await DetranWfPolicy.query().where('pathPrefix', pathPrefix).first()
+    // Check if a policy with the same normalized prefix already exists (case/trailing-slash normalized)
+    const allPolicies = await DetranWfPolicy.query()
+    const existing = allPolicies.find(p => DetranWfPolicy.normalizePrefix(p.pathPrefix) === pathPrefix)
     if (existing) {
       await existing.$query().patch(payload)
       return DetranWfPolicy.query().findById(existing.id)

@@ -6,7 +6,7 @@
           img(src='/_assets/svg/icon-web-design.svg', alt='Editor', style='width: 80px;')
           .admin-header-title
             .headline.primary--text Editor
-            .subtitle-1.grey--text Configure the content editors #[v-chip(label, color='primary', small).white--text coming soon]
+            .subtitle-1.grey--text Configurar os editores de conteúdo #[v-chip(label, color='primary', small).white--text em breve]
           v-spacer
           v-btn(outline, color='grey', @click='refresh', large)
             v-icon refresh
@@ -21,8 +21,8 @@
 
             v-tab-item(key='settings', :transition='false', :reverse-transition='false')
               v-card.pa-3(flat, tile)
-                .body-2.grey--text.text--darken-1 Select which editors to enable:
-                .caption.grey--text.pb-2 Some editors require additional configuration in their dedicated tab (when selected).
+                .body-2.grey--text.text--darken-1 Selecione quais editores ativar:
+                .caption.grey--text.pb-2 Alguns editores exigem configuração adicional na sua aba dedicada (quando selecionada).
                 v-form
                   v-checkbox.my-0(
                     v-for='editor in editors'
@@ -36,8 +36,8 @@
             v-tab-item(key='code', :transition='false', :reverse-transition='false')
               v-card.wiki-form.pa-3(flat, tile)
                 v-form
-                  v-subheader Editor Configuration
-                  .body-1.ml-3 This editor has no configuration options you can modify.
+                  v-subheader Configuração do Editor
+                  .body-1.ml-3 Este editor não possui opções de configuração modificáveis.
 </template>
 
 <script>
@@ -45,11 +45,11 @@ export default {
   data() {
     return {
       editors: [
-        { title: 'API Docs', key: 'api', isEnabled: false },
-        { title: 'Code', key: 'code', isEnabled: true },
+        { title: 'Documentação de API', key: 'api', isEnabled: false },
+        { title: 'Código', key: 'code', isEnabled: true },
         { title: 'Markdown', key: 'markdown', isEnabled: true },
         { title: 'Tabular', key: 'tabular', isEnabled: false },
-        { title: 'Visual Builder', key: 'visual', isEnabled: false },
+        { title: 'Editor Visual', key: 'visual', isEnabled: false },
         { title: 'WikiText', key: 'wikitext', isEnabled: false }
       ]
     }

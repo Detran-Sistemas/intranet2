@@ -5,50 +5,50 @@
         v-list-item-group(v-model='tab')
           v-list-item.animated.fadeInLeft(value='info')
             v-list-item-icon: v-icon mdi-book-information-variant
-            v-list-item-title Info
+            v-list-item-title Informações
           v-list-item.mt-3.animated.fadeInLeft.wait-p2s(value='servers')
             v-list-item-icon: v-icon mdi-server
-            v-list-item-title Servers
+            v-list-item-title Servidores
           v-list-item.mt-3.animated.fadeInLeft.wait-p3s(value='endpoints')
             v-list-item-icon: v-icon mdi-code-braces
             v-list-item-title Endpoints
           v-list-item.mt-3.animated.fadeInLeft.wait-p4s(value='models')
             v-list-item-icon: v-icon mdi-buffer
-            v-list-item-title Models
+            v-list-item-title Modelos
           v-list-item.mt-3.animated.fadeInLeft.wait-p5s(value='auth')
             v-list-item-icon: v-icon mdi-lock
-            v-list-item-title Authentication
+            v-list-item-title Autenticação
       .editor-api-editor
         template(v-if='tab === `info`')
           v-container.px-2.pt-1(fluid)
             v-row(dense)
               v-col(cols='12')
                 .pa-3
-                  .subtitle-2 API General Information
-                  .caption.grey--text.text--darken-1 Global metadata about the API
+                  .subtitle-2 Informações Gerais da API
+                  .caption.grey--text.text--darken-1 Metadados globais sobre a API
               v-col(cols='12', lg='6')
                 v-card.pt-2
                   v-card-text
                     v-text-field(
-                      label='Title'
+                      label='Título'
                       outlined
-                      hint='Required - Title of the API'
+                      hint='Obrigatório - Título da API'
                       persistent-hint
                       v-model='info.title'
                     )
                     v-divider.mt-2.mb-4
                     v-text-field(
-                      label='Version'
+                      label='Versão'
                       outlined
-                      hint='Required - Semantic versioning like 1.0.0 or an arbitrary string like 0.99-beta.'
+                      hint='Obrigatório - Versionamento semântico como 1.0.0 ou texto como 0.99-beta.'
                       persistent-hint
                       v-model='info.version'
                     )
                     v-divider.mt-2.mb-4
                     v-textarea(
-                      label='Description'
+                      label='Descrição'
                       outlined
-                      hint='Optional - Markdown formatting is supported.'
+                      hint='Opcional - Formatação Markdown suportada.'
                       persistent-hint
                       v-model='info.description'
                     )
@@ -61,8 +61,8 @@
                           v-list-item-avatar
                             img(src='/_assets/svg/icon-transaction-list.svg', alt='REST')
                           v-list-item-content
-                            v-list-item-title REST API
-                            v-list-item-subtitle Classic REST Endpoints
+                            v-list-item-title API REST
+                            v-list-item-subtitle Endpoints REST clássicos
                           v-list-item-avatar
                             v-icon(:color='kind === `rest` ? `primary` : `grey lighten-3`') mdi-check-circle
                         v-list-item(value='graphql', disabled)
@@ -70,10 +70,10 @@
                             img(src='/_assets/svg/icon-graphql.svg', alt='GraphQL')
                           v-list-item-content
                             v-list-item-title GraphQL
-                            v-list-item-subtitle.grey--text.text--lighten-1 Schema-based API
+                            v-list-item-subtitle.grey--text.text--lighten-1 API baseada em esquema
                           v-list-item-action
                             //- v-icon(:color='kind === `graphql` ? `primary` : `grey lighten-3`') mdi-check-circle
-                            v-chip(label, small) Coming soon
+                            v-chip(label, small) Em breve
         template(v-else-if='tab === `servers`')
           v-container.px-2.pt-1(fluid)
             v-row(dense)
@@ -81,11 +81,11 @@
                 .pa-3
                   .d-flex.align-center.justify-space-between
                     div
-                      .subtitle-2 List of servers / load balancers where this API reside
-                      .caption.grey--text.text--darken-1 Enter all environments, e.g. Integration, QA, Pre-production, Production, etc.
+                      .subtitle-2 Lista de servidores / balanceadores onde esta API está hospedada
+                      .caption.grey--text.text--darken-1 Informe todos os ambientes, ex: Integração, Homologação, Produção, etc.
                     v-btn(color='primary', large, @click='addServer')
                       v-icon(left) mdi-plus
-                      span Add Server
+                      span Adicionar Servidor
               v-col(cols='12', lg='6', v-for='srv of servers', :key='srv.id')
                 v-card.pt-1
                   v-card-text
@@ -102,20 +102,20 @@
                                 v-list-item-content: v-list-item-title(v-text='srv.title')
                         v-btn.mb-2(depressed, small, @click='removeServer(srv.id)')
                           v-icon(left) mdi-close
-                          span Delete
+                          span Excluir
                       v-divider.ml-5(vertical)
                       .pl-5(style='flex: 1 1 100%;')
                         v-text-field(
-                          label='Environment / Server Name'
+                          label='Nome do Ambiente / Servidor'
                           outlined
-                          hint='Required - Name of the environment (e.g. QA, Production)'
+                          hint='Obrigatório - Nome do ambiente (ex: Homologação, Produção)'
                           persistent-hint
                           v-model='srv.name'
                         )
                         v-text-field.mt-4(
                           label='URL'
                           outlined
-                          hint='Required - URL of the environment (e.g. https://api.example.com/v1)'
+                          hint='Obrigatório - URL do ambiente (ex: https://api.exemplo.com/v1)'
                           persistent-hint
                           v-model='srv.url'
                         )
@@ -127,11 +127,11 @@
                 .pa-3
                   .d-flex.align-center.justify-space-between
                     div
-                      .subtitle-2 List of endpoints
-                      .caption.grey--text.text--darken-1 Groups of REST endpoints (GET, POST, PUT, DELETE).
+                      .subtitle-2 Lista de endpoints
+                      .caption.grey--text.text--darken-1 Grupos de endpoints REST (GET, POST, PUT, DELETE).
                     v-btn(color='primary', large, @click='addGroup')
                       v-icon(left) mdi-plus
-                      span Add Group
+                      span Adicionar Grupo
               v-col(cols='12', v-for='grp of endpointGroups', :key='grp.id')
                 v-card(color='grey darken-2')
                   v-card-text
@@ -139,29 +139,29 @@
                       v-text-field.mr-1(
                         flat
                         dark
-                        label='Group Name'
+                        label='Nome do Grupo'
                         solo
-                        hint='Group Name'
+                        hint='Nome do Grupo'
                         persistent-hint
                         v-model='grp.name'
                       )
                       v-text-field.mx-1(
                         flat
                         dark
-                        label='Group Description'
+                        label='Descrição do Grupo'
                         solo
-                        hint='Group Description'
+                        hint='Descrição do Grupo'
                         persistent-hint
                         v-model='grp.description'
                       )
                       v-divider.mx-3(vertical, dark)
                       v-btn.mx-1.align-self-start(color='grey lighten-2', @click='addEndpoint(grp)', dark, text, height='48')
                         v-icon(left) mdi-trash-can
-                        span Delete
+                        span Excluir
                       v-divider.mx-3(vertical, dark)
                       v-btn.ml-1.align-self-start(color='pink', @click='addEndpoint(grp)', dark, depressed, height='48')
                         v-icon(left) mdi-plus
-                        span Add Endpoint
+                        span Adicionar Endpoint
                     v-container.pa-0.mt-2(fluid)
                       v-row(dense)
                         v-col(cols='12', v-for='ept of grp.endpoints', :key='ept.id')
@@ -180,35 +180,35 @@
                                             v-chip.text-center(label, :color='mtd.color', dark) {{mtd.key}}
                                   v-btn.mt-2(v-if='!ept.expanded', small, @click='ept.expanded = true', color='pink', outlined)
                                     v-icon(left) mdi-arrow-down-box
-                                    span Expand
+                                    span Expandir
                                   v-btn.mt-2(v-else, small, @click='ept.expanded = false', color='pink', outlined)
                                     v-icon(left) mdi-arrow-up-box
-                                    span Collapse
+                                    span Recolher
                                   template(v-if='ept.expanded')
                                     v-spacer
                                     v-btn.my-2(depressed, small, @click='removeEndpoint(grp, ept.id)')
                                       v-icon(left) mdi-close
-                                      span Delete
+                                      span Excluir
                                 v-divider.ml-5(vertical)
                                 .pl-5(style='flex: 1 1 100%;')
                                   .d-flex
                                     v-text-field.mr-2(
-                                      label='Path'
+                                      label='Caminho'
                                       outlined
-                                      hint='Required - Path to the endpoint (e.g. /planets/{planetId})'
+                                      hint='Obrigatório - Caminho do endpoint (ex: /planetas/{planetaId})'
                                       persistent-hint
                                       v-model='ept.path'
                                     )
                                     v-text-field.ml-2(
-                                      label='Summary'
+                                      label='Resumo'
                                       outlined
-                                      hint='Required - A short summary of the endpoint (a few words).'
+                                      hint='Obrigatório - Um resumo curto do endpoint.'
                                       persistent-hint
                                       v-model='ept.summary'
                                     )
                                   template(v-if='ept.expanded')
                                     v-text-field.mt-3(
-                                      label='Description'
+                                      label='Descrição'
                                       outlined
                                       v-model='ept.description'
                                     )

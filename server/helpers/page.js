@@ -2,6 +2,7 @@ const qs = require('querystring')
 const _ = require('lodash')
 const crypto = require('crypto')
 const path = require('path')
+const { RESERVED_PREFIXES } = require('../detran/workflow/path-validator')
 
 const localeSegmentRegex = /^[A-Z]{2}(-[A-Z]{2})?$/i
 const localeFolderRegex = /^([a-z]{2}(?:-[a-z]{2})?\/)?(.*)/i
@@ -43,10 +44,10 @@ module.exports = {
       p = _.trim(p)
       return !_.isEmpty(p) && p !== '..' && p !== '.'
     })
-    if (pathParts[0].length === 1) {
+    if (pathParts.length > 0 && pathParts[0].length === 1) {
       pathParts.shift()
     }
-    if (localeSegmentRegex.test(pathParts[0])) {
+    if (pathParts.length > 0 && localeSegmentRegex.test(pathParts[0])) {
       pathObj.locale = pathParts[0]
       pathObj.explicitLocale = true
       pathParts.shift()
@@ -102,14 +103,22 @@ module.exports = {
    * Check if path is a reserved path
    */
   isReservedPath(rawPath) {
-    const firstSection = _.head(rawPath.split('/'))
-    if (firstSection.length <= 1) {
+    if (!rawPath || typeof rawPath !== 'string' || !rawPath.trim()) {
+      return true
+    }
+    const cleaned = rawPath.trim().replace(/^\/+/, '')
+    if (!cleaned) {
+      return true
+    }
+    const firstSection = _.head(cleaned.split('/'))
+    if (!firstSection || firstSection.length <= 1) {
       return true
     } else if (localeSegmentRegex.test(firstSection)) {
       return true
     } else if (
-      _.some(WIKI.data.reservedPaths, p => {
-        return p === firstSection
+      RESERVED_PREFIXES.has(firstSection.toLowerCase()) ||
+      _.some(_.get(global, 'WIKI.data.reservedPaths', []), p => {
+        return String(p || '').toLowerCase() === firstSection.toLowerCase()
       })) {
       return true
     } else {

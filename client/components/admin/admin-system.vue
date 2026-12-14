@@ -28,7 +28,7 @@
                   v-list-item-action
                     v-list-item-action-text {{ $t('admin:system.published') }} {{ info.latestVersionReleaseDate | moment('from') }}
               v-card-actions(v-if='info.upgradeCapable && !isLatestVersion && info.platform === `docker`', :class='$vuetify.theme.dark ? `grey darken-3-d5` : `indigo lighten-5`')
-                .caption.indigo--text.pl-3(:class='$vuetify.theme.dark ? `text--lighten-4` : ``') Wiki.js can perform the upgrade to the latest version for you.
+                .caption.indigo--text.pl-3(:class='$vuetify.theme.dark ? `text--lighten-4` : ``') O Wiki.js pode realizar a atualização para a versão mais recente automaticamente.
                 v-spacer
                 v-btn.px-3(
                   color='indigo'
@@ -36,7 +36,7 @@
                   @click='performUpgrade'
                   )
                   v-icon(left) mdi-upload
-                  span Perform Upgrade
+                  span Executar Atualização
 
             v-card.mt-4.animated.fadeInUp.wait-p2s
               v-subheader {{ $t('admin:system.hostInfo') }}
@@ -116,8 +116,8 @@
             color='#FFF'
             style='margin: 0 auto;'
             )
-          .body-2.mt-5.blue--text.text--lighten-4 Your Wiki.js container is being upgraded...
-          .caption.blue--text.text--lighten-2 Please wait
+          .body-2.mt-5.blue--text.text--lighten-4 Seu container Wiki.js está sendo atualizado...
+          .caption.blue--text.text--lighten-2 Aguarde um momento
           v-progress-linear.mt-5(
             color='blue lighten-2'
             :value='upgradeProgress'

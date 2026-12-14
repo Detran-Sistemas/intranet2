@@ -92,6 +92,8 @@
                 v-icon(size='15' color='#1b6535') mdi-home-outline
                 span Portal Intranet
 
+              announcements-trigger-btn(v-if='isAuthenticated')
+
               //- Central de Notificações ("Novidades da Intranet")
               v-menu(
                 v-if='isAuthenticated'
@@ -106,9 +108,9 @@
                 template(v-slot:activator='{ on }')
                   button.detran-header__action-btn(
                     v-on='on'
-                    title='Novidades da Intranet e Validações'
+                    title='Nossas Atualizações e Revisões'
                     type='button'
-                    aria-label='Novidades da Intranet'
+                    aria-label='Nossas Atualizações'
                   )
                     v-badge(
                       v-if='workflowPendingCount > 0'
@@ -125,8 +127,8 @@
                     .d-flex.align-center
                       v-icon.mr-2(color='#fcd34d', size='20') mdi-sparkles
                       div
-                        .text-subtitle-2.font-weight-bold Novidades da Intranet
-                        .caption(style='color: #a7f3d0;') Atualizações e tramitações de validação
+                        .text-subtitle-2.font-weight-bold Nossas Atualizações
+                        .caption(style='color: #a7f3d0;') Novidades e revisões em andamento
                   v-card-text.pa-0(style='max-height: 320px; overflow-y: auto;')
                     template(v-if='workflowPendingTasks.length > 0')
                       v-list.py-0.dense
@@ -143,11 +145,11 @@
                               span.text-caption.font-weight-bold.text-uppercase(:class='task.state === "changes_requested" ? "amber--text text--darken-4" : "blue--text text--darken-3"') {{ task.state === "changes_requested" ? "Devolvido para Ajustes" : "Validação Pendente" }}
                               span.text-caption(:class='task.state === "changes_requested" ? "amber--text text--darken-4 font-weight-bold" : "grey--text"') {{ task.state === "changes_requested" ? "Ajustar" : "Pendente" }}
                             .caption.font-weight-bold.text-truncate {{ task.title || task.path }}
-                            .text-caption.grey--text.text--darken-1.text-truncate {{ task.state === "changes_requested" ? (task.lastComment ? "Motivo: " + task.lastComment : "Revisor solicitou ajustes") : ("Autor: " + (task.authorName || "Servidor")) }}
+                            .text-caption.grey--text.text--darken-1.text-truncate {{ task.state === "changes_requested" ? (task.lastComment ? "Motivo: " + task.lastComment : "Revisor solicitou ajustes") : (canViewAuthors ? ("Autor: " + (task.authorName || "Servidor")) : "Validação em andamento") }}
                     template(v-else)
                       .pa-6.text-center.grey--text
                         v-icon.mb-2(size='36', color='grey lighten-2') mdi-bell-check-outline
-                        .caption Nenhuma validação pendente no momento
+                        .caption Tudo em dia! Nenhuma revisão pendente por aqui
                   v-divider
                   v-card-actions.pa-2.grey.lighten-4.d-flex.justify-center
                     v-btn(text, small, color='#1b6535', to='/', class='caption font-weight-bold text-none')
@@ -173,8 +175,8 @@
                     v-icon(size='20' color='#288b4a') mdi-apps
                 v-card.detran-apps-popover(flat)
                   .detran-apps-popover__header(style='padding: 14px 16px; border-bottom: 1px solid #e2e8f0; background: #f8fafc;')
-                    .overline(style='font-size: 10px; font-weight: 700; color: #288b4a;') SISTEMAS INTEGRADOS
-                    .font-weight-bold(style='font-size: 14px; color: #1e293b;') Aplicações Satélites (Entra ID)
+                    .overline(style='font-size: 10px; font-weight: 700; color: #288b4a;') SISTEMAS DO NOSSO DIA A DIA
+                    .font-weight-bold(style='font-size: 14px; color: #1e293b;') Ferramentas Integradas
                   v-list(dense style='padding: 6px 0;')
                     v-list-item(
                       v-for='app in (internalApps && internalApps.length ? internalApps : [{ id: "servicedesk", nome: "Service Desk", icone: "mdi-headset", descricao: "Suporte e Chamados", resolvedSsoUrl: "/apps/servicedesk" }])'
@@ -192,7 +194,7 @@
                   v-divider
                   .pa-2.text-center
                     v-btn(text x-small color='primary' href='/apps')
-                      | Abrir Hub de Aplicações
+                      | Ver Todas as Ferramentas
 
               //- Botão de Usuário (somente Avatar com Dropdown estilizado)
               a.detran-header__avatar-btn.is-login(
@@ -266,6 +268,16 @@
                       v-icon(size='16' color='#94a3b8') mdi-chevron-right
 
                     a.detran-user-dropdown__item(
+                      href='/comunicados'
+                    )
+                      .detran-user-dropdown__item-icon
+                        v-icon(size='18' color='#288b4a') mdi-bullhorn-outline
+                      .detran-user-dropdown__item-text
+                        span.detran-user-dropdown__item-title Comunicados Internos
+                        span.detran-user-dropdown__item-desc Avisos, alertas e agenda
+                      v-icon(size='16' color='#94a3b8') mdi-chevron-right
+
+                    a.detran-user-dropdown__item(
                       href='/a'
                       @click.prevent='goToAdmin'
                     )
@@ -294,11 +306,13 @@
         //- Conteúdo Principal Scrollável (mesmo container .detran-content das demais telas)
         .detran-content
           .detran-content__inner
+            urgent-banner
             transition(name='workflow-router' mode='out-in')
               router-view
             //- Rodapé institucional posicionado ao final do documento
             nav-footer
 
+    announcements-modal(v-if='isAuthenticated')
     notify
 </template>
 
@@ -309,6 +323,9 @@ import gql from 'graphql-tag'
 import { workflowRoutes } from '../routes/workflow'
 import NavSidebar from '../themes/detran/components/nav-sidebar.vue'
 import NavFooter from '../themes/detran/components/nav-footer.vue'
+import UrgentBanner from './common/urgent-banner.vue'
+import AnnouncementsTriggerBtn from './common/announcements-trigger-btn.vue'
+import AnnouncementsModal from './common/announcements-modal.vue'
 
 /* global WIKI */
 
@@ -336,7 +353,10 @@ export default {
   router,
   components: {
     NavSidebar,
-    NavFooter
+    NavFooter,
+    UrgentBanner,
+    AnnouncementsTriggerBtn,
+    AnnouncementsModal
   },
   props: {
     locale: { type: String, default: 'pt-br' },
@@ -356,6 +376,7 @@ export default {
   },
   computed: {
     userId: get('user/id'),
+    userPermissions: get('user/permissions'),
     isAuthenticated: get('user/authenticated'),
     rawUserName: get('user/name'),
     rawUserEmail: get('user/email'),
@@ -399,6 +420,11 @@ export default {
     },
     canManageSystem () {
       return Number(this.userId) === 1
+    },
+    canViewAuthors () {
+      if (Number(this.userId) === 1) return true
+      const perms = Array.isArray(this.userPermissions) ? this.userPermissions : []
+      return ['review:pages', 'approve:pages', 'manage:pages', 'manage:system'].some(p => perms.includes(p))
     },
     sidebarDecoded () {
       if (!this.sidebar) return []

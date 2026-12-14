@@ -131,7 +131,7 @@
                 v-toolbar(color='teal', dark, dense, flat)
                   v-toolbar-title.subtitle-1 {{ $t('admin:locale.sideload') }}
                   v-spacer
-                  v-chip(label, color='white', small).teal--text coming soon
+                  v-chip(label, color='white', small).teal--text em breve
                 v-card-text
                   div {{ $t('admin:locale.sideloadHelp') }}
                   v-btn.ml-0.mt-3(color='teal', disabled) {{ $t('common:actions.browse') }}
@@ -219,13 +219,13 @@ export default {
         lc.updatedAt = new Date().toISOString()
         lc.installDate = lc.updatedAt
         this.$store.commit('showNotification', {
-          message: `Locale ${lc.name} has been installed successfully.`,
+          message: `Idioma ${lc.name} instalado com sucesso.`,
           style: 'success',
           icon: 'get_app'
         })
       } else {
         this.$store.commit('showNotification', {
-          message: `Error: ${resp.message}`,
+          message: `Erro: ${resp.message}`,
           style: 'error',
           icon: 'warning'
         })
@@ -254,7 +254,7 @@ export default {
         this.$vuetify.rtl = curLocale && curLocale.isRTL
 
         this.$store.commit('showNotification', {
-          message: 'Locale settings updated successfully.',
+          message: 'Configurações de idioma atualizadas com sucesso.',
           style: 'success',
           icon: 'check'
         })
@@ -264,7 +264,7 @@ export default {
         }, 1000)
       } else {
         this.$store.commit('showNotification', {
-          message: `Error: ${resp.message}`,
+          message: `Erro: ${resp.message}`,
           style: 'error',
           icon: 'warning'
         })

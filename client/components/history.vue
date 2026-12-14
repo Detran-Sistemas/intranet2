@@ -33,11 +33,21 @@
                   v-toolbar(flat, :color='trailBgColor(ph.actionType)', height='40')
                     .caption(:title='$options.filters.moment(ph.versionDate, `LLL`)') {{ ph.versionDate | moment('ll') }}
                     v-divider.mx-3(vertical)
-                    .caption(v-if='ph.actionType === `edit`') Edited by #[strong {{ ph.authorName }}]
-                    .caption(v-else-if='ph.actionType === `move`') Moved from #[strong {{ph.valueBefore}}] to #[strong {{ph.valueAfter}}] by #[strong {{ ph.authorName }}]
-                    .caption(v-else-if='ph.actionType === `initial`') Created by #[strong {{ ph.authorName }}]
-                    .caption(v-else-if='ph.actionType === `live`') Last Edited by #[strong {{ ph.authorName }}]
-                    .caption(v-else) Unknown Action by #[strong {{ ph.authorName }}]
+                    .caption(v-if='ph.actionType === `edit`')
+                      template(v-if='canViewAuthors && ph.authorName') Edited by #[strong {{ ph.authorName }}]
+                      template(v-else) Edited
+                    .caption(v-else-if='ph.actionType === `move`')
+                      template(v-if='canViewAuthors && ph.authorName') Moved from #[strong {{ph.valueBefore}}] to #[strong {{ph.valueAfter}}] by #[strong {{ ph.authorName }}]
+                      template(v-else) Moved from #[strong {{ph.valueBefore}}] to #[strong {{ph.valueAfter}}]
+                    .caption(v-else-if='ph.actionType === `initial`')
+                      template(v-if='canViewAuthors && ph.authorName') Created by #[strong {{ ph.authorName }}]
+                      template(v-else) Created
+                    .caption(v-else-if='ph.actionType === `live`')
+                      template(v-if='canViewAuthors && ph.authorName') Last Edited by #[strong {{ ph.authorName }}]
+                      template(v-else) Last Edited
+                    .caption(v-else)
+                      template(v-if='canViewAuthors && ph.authorName') Unknown Action by #[strong {{ ph.authorName }}]
+                      template(v-else) Unknown Action
                     v-spacer
                     v-menu(offset-x, left)
                       template(v-slot:activator='{ on }')
@@ -152,7 +162,7 @@ export default {
     },
     title: {
       type: String,
-      default: 'Untitled Page'
+      default: 'Página sem título'
     },
     description: {
       type: String,
@@ -252,6 +262,10 @@ export default {
     },
     diffs () {
       return createPatch(`/${this.path}`, this.source.content, this.target.content)
+    },
+    canViewAuthors () {
+      const p = this.$store && typeof this.$store.get === 'function' ? this.$store.get('page/effectivePermissions') : null
+      return Boolean(p && p.authors && p.authors.view)
     },
     diffHTML () {
       return Diff2Html.html(this.diffs, {
@@ -418,7 +432,7 @@ export default {
             window.location.assign(`/${this.locale}/${this.path}`)
           }, 1000)
         } else {
-          throw new Error(_.get(resp, 'data.pages.restore.responseResult.message', 'An unexpected error occurred'))
+          throw new Error(_.get(resp, 'data.pages.restore.responseResult.message', 'Ocorreu um erro inesperado'))
         }
       } catch (err) {
         this.$store.commit('showNotification', {

@@ -5,14 +5,14 @@
         .admin-header
           img.animated.fadeInUp(src='/_assets/svg/icon-customer.svg', alt='Users', style='width: 80px;')
           .admin-header-title
-            .headline.primary--text.animated.fadeInLeft Users
-            .subtitle-1.grey--text.animated.fadeInLeft.wait-p2s Manage users
+            .headline.primary--text.animated.fadeInLeft Usuários
+            .subtitle-1.grey--text.animated.fadeInLeft.wait-p2s Gerenciar usuários
           v-spacer
           v-btn.animated.fadeInDown.wait-p2s.mr-3(outlined, color='grey', icon, @click='refresh')
             v-icon mdi-refresh
           v-btn.animated.fadeInDown(color='primary', large, depressed, @click='createUser')
             v-icon(left) mdi-plus
-            span New User
+            span Novo Usuário
         v-card.mt-3.animated.fadeInUp
           .pa-3.d-flex.align-center.detran-filter-bar(:class='$vuetify.theme.dark ? `grey darken-3-d5` : ``')
             v-text-field(
@@ -20,7 +20,7 @@
               flat
               v-model='search'
               prepend-inner-icon='mdi-account-search-outline'
-              label='Search Users...'
+              label='Pesquisar usuários...'
               hide-details
               style='max-width: 400px;'
               dense
@@ -30,7 +30,7 @@
               solo
               flat
               hide-details
-              label='Identity Provider'
+              label='Provedor de Identidade'
               :items='strategies'
               v-model='filterStrategy'
               item-text='displayName'
@@ -61,7 +61,7 @@
                 td {{ props.item.createdAt | moment('from') }}
                 td
                   span(v-if='props.item.lastLoginAt') {{ props.item.lastLoginAt | moment('from') }}
-                  em.grey--text(v-else) Never
+                  em.grey--text(v-else) Nunca
                 td.text-right
                   v-icon.mr-3(v-if='props.item.isSystem') mdi-lock-outline
                   status-indicator(positive, pulse, v-if='props.item.isActive')
@@ -69,7 +69,7 @@
             template(slot='no-data')
               .pa-3
                 v-alert.text-left(icon='mdi-alert', outlined, color='grey')
-                  em.body-2 No users to display!
+                  em.body-2 Nenhum usuário para exibir!
           v-card-chin(v-if='pageCount > 1')
             v-spacer
             v-pagination(v-model='pagination', :length='pageCount')
@@ -98,11 +98,11 @@ export default {
       users: [],
       headers: [
         { text: 'ID', value: 'id', width: 80, sortable: true },
-        { text: 'Name', value: 'name', sortable: true },
-        { text: 'Email', value: 'email', sortable: true },
-        { text: 'Provider', value: 'provider', sortable: true },
-        { text: 'Created', value: 'createdAt', sortable: true },
-        { text: 'Last Login', value: 'lastLoginAt', sortable: true },
+        { text: 'Nome', value: 'name', sortable: true },
+        { text: 'E-mail', value: 'email', sortable: true },
+        { text: 'Provedor', value: 'provider', sortable: true },
+        { text: 'Criado em', value: 'createdAt', sortable: true },
+        { text: 'Último Login', value: 'lastLoginAt', sortable: true },
         { text: '', value: 'actions', sortable: false, width: 80 }
       ],
       strategies: [],
@@ -126,7 +126,7 @@ export default {
       await this.$apollo.queries.users.refetch()
       if (notify) {
         this.$store.commit('showNotification', {
-          message: 'Users list has been refreshed.',
+          message: 'Lista de usuários atualizada.',
           style: 'success',
           icon: 'cached'
         })

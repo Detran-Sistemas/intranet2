@@ -3,25 +3,25 @@
     v-toolbar(flat, color='primary', dark, dense)
       .subtitle-1 {{ $t('admin:utilities.cacheTitle') }}
     v-card-text
-      .subtitle-1.pb-3.primary--text Flush Pages and Assets Cache
-      .body-2 Pages and Assets are cached to disk for better performance. You can flush the cache to force all content to be fetched from the DB again.
+      .subtitle-1.pb-3.primary--text Limpar Cache de Páginas e Arquivos
+      .body-2 Páginas e arquivos ficam em cache no disco para melhor desempenho. Você pode limpar o cache para forçar o recarregamento do banco de dados.
       v-btn(outlined, color='primary', @click='flushCache', :disabled='loading').ml-0.mt-3
         v-icon(left) mdi-gesture-double-tap
-        span Proceed
+        span Prosseguir
       v-divider.my-5
-      .subtitle-1.pb-3.primary--text Flush Temporary Uploads
-      .body-2 New uploads are temporarily saved to disk while they are being processed. They are automatically deleted after processing, but you can force an immediate cleanup using this tool.
-      .body-2.red--text Note that performing this action while an upload is in progress can result in a failed upload.
+      .subtitle-1.pb-3.primary--text Limpar Uploads Temporários
+      .body-2 Novos arquivos enviados são salvos temporariamente em disco durante o processamento e removidos automaticamente depois, mas você pode forçar a limpeza imediata.
+      .body-2.red--text Atenção: executar esta ação durante um envio ativo pode causar falha no upload.
       v-btn(outlined, color='primary', @click='flushUploads', :disabled='loading').ml-0.mt-3
         v-icon(left) mdi-gesture-double-tap
-        span Proceed
+        span Prosseguir
       v-divider.my-5
-      .subtitle-1.pb-3.primary--text Flush Client-Side Locale Cache
-      .body-2 Locale strings are cached in the browser local storage for 24h. You can delete your current cache in order to fetch the latest data during the next page load.
-      .body-2 Note that this affects only #[strong your own browser] and not everyone.
+      .subtitle-1.pb-3.primary--text Limpar Cache Local de Idioma no Navegador
+      .body-2 Os textos de idioma ficam armazenados no navegador por 24h. Limpe este cache para buscar os textos mais recentes no próximo carregamento.
+      .body-2 Observação: isso afeta apenas #[strong o seu próprio navegador] e não os demais usuários.
       v-btn(outlined, color='primary', @click='flushClientLocaleCache', :disabled='loading').ml-0.mt-3
         v-icon(left) mdi-gesture-double-tap
-        span Proceed
+        span Prosseguir
 </template>
 
 <script>
@@ -47,7 +47,7 @@ export default {
         const resp = _.get(respRaw, 'data.pages.flushCache.responseResult', {})
         if (resp.succeeded) {
           this.$store.commit('showNotification', {
-            message: 'Cache flushed successfully.',
+            message: 'Cache limpo com sucesso.',
             style: 'success',
             icon: 'check'
           })
@@ -72,7 +72,7 @@ export default {
         const resp = _.get(respRaw, 'data.assets.flushTempUploads.responseResult', {})
         if (resp.succeeded) {
           this.$store.commit('showNotification', {
-            message: 'Temporary Uploads flushed successfully.',
+            message: 'Uploads temporários removidos com sucesso.',
             style: 'success',
             icon: 'check'
           })
@@ -94,7 +94,7 @@ export default {
         }
       }
       this.$store.commit('showNotification', {
-        message: 'Locale Client-Side Cache flushed successfully.',
+        message: 'Cache local de idioma limpo com sucesso.',
         style: 'success',
         icon: 'check'
       })

@@ -256,7 +256,7 @@ export default {
     },
     isTitleValid() {
       const t = (this.displayTitle || '').trim()
-      return t.length > 0 && t !== 'Untitled' && t !== 'Untitled Page'
+      return t.length > 0 && t !== 'Untitled' && t !== 'Untitled Page' && t !== 'Página sem título'
     },
     canSubmit() {
       return this.isTitleValid && !this.isSubmitting

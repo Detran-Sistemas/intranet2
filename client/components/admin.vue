@@ -174,9 +174,9 @@
             template(v-slot:activator='{ on }')
               button.detran-header__action-btn(
                 v-on='on'
-                title='Novidades da Intranet e Validações'
+                title='Nossas Atualizações e Revisões'
                 type='button'
-                aria-label='Novidades da Intranet'
+                aria-label='Nossas Atualizações'
               )
                 v-badge(
                   v-if='workflowPendingCount > 0'
@@ -193,8 +193,8 @@
                 .d-flex.align-center
                   v-icon.mr-2(color='#fcd34d', size='20') mdi-sparkles
                   div
-                    .text-subtitle-2.font-weight-bold Novidades da Intranet
-                    .caption(style='color: #a7f3d0;') Atualizações e tramitações de validação
+                    .text-subtitle-2.font-weight-bold Nossas Atualizações
+                    .caption(style='color: #a7f3d0;') Novidades e revisões em andamento
                 v-btn(x-small, text, dark, class='caption text-none', @click='markAllNotificationsRead') Marcar lidas
               v-tabs(v-model='notifTab', grow, height='36', color='#1b6535')
                 v-tab.caption Todas ({{ workflowPendingCount }})
@@ -222,15 +222,15 @@
                             | {{ !isNotificationRead(task) ? (task.state === "changes_requested" ? "Ajustar" : (task.state === "published" ? "Nova" : "Pendente")) : "Lida" }}
                         .caption.font-weight-bold.text-truncate {{ task.title || task.path }}
                         .text-caption.grey--text.text--darken-1.text-truncate
-                          | {{ task.state === "changes_requested" ? (task.lastComment ? "Motivo: " + task.lastComment : "Revisor solicitou ajustes") : (task.state === "published" ? "Documento publicado e ativo no portal" : ("Autor: " + (task.authorName || "Servidor"))) }}
+                          | {{ task.state === "changes_requested" ? (task.lastComment ? "Motivo: " + task.lastComment : "Revisor solicitou ajustes") : (task.state === "published" ? "Documento publicado e ativo no portal" : (canViewAuthors ? ("Autor: " + (task.authorName || "Servidor")) : "Validação em andamento")) }}
                 template(v-else)
                   .pa-6.text-center.grey--text
                     v-icon.mb-2(size='36', color='grey lighten-2') mdi-bell-check-outline
-                    .caption Nenhuma validação pendente no momento
+                    .caption Tudo em dia! Nenhuma revisão pendente por aqui
               v-divider
               v-card-actions.pa-2.grey.lighten-4.d-flex.justify-center
                 v-btn(text, small, color='#1b6535', href='/w', class='caption font-weight-bold text-none')
-                  span Ver painel completo de governança
+                  span Ir para nossa Central de Colaboração
                   v-icon(x-small, right) mdi-arrow-right
 
           //- App Launcher / Sistemas Satélites Integrados (anterior ao botão de usuário)
@@ -252,8 +252,8 @@
                 v-icon(size='20' color='#288b4a') mdi-apps
             v-card.detran-apps-popover(flat)
               .detran-apps-popover__header(style='padding: 14px 16px; border-bottom: 1px solid #e2e8f0; background: #f8fafc;')
-                .overline(style='font-size: 10px; font-weight: 700; color: #288b4a;') SISTEMAS INTEGRADOS
-                .font-weight-bold(style='font-size: 14px; color: #1e293b;') Aplicações Satélites (Entra ID)
+                .overline(style='font-size: 10px; font-weight: 700; color: #288b4a;') SISTEMAS DO NOSSO DIA A DIA
+                .font-weight-bold(style='font-size: 14px; color: #1e293b;') Ferramentas Integradas
               v-list(dense style='padding: 6px 0;')
                 v-list-item(
                   v-for='app in (internalApps && internalApps.length ? internalApps : [{ id: "servicedesk", nome: "Service Desk", icone: "mdi-headset", descricao: "Suporte e Chamados", resolvedSsoUrl: "/apps/servicedesk" }])'
@@ -271,7 +271,7 @@
               v-divider
               .pa-2.text-center
                 v-btn(text x-small color='primary' href='/apps')
-                  | Abrir Hub de Aplicações
+                  | Ver Todas as Ferramentas
 
           //- Botão de Usuário (somente Avatar com Dropdown estilizado)
           a.detran-header__avatar-btn.is-login(
@@ -470,6 +470,12 @@ export default {
   computed: {
     info: sync('admin/info'),
     permissions: get('user/permissions'),
+    canViewAuthors () {
+      const uid = this.$store && typeof this.$store.get === 'function' ? this.$store.get('user/id') : 0
+      if (Number(uid) === 1) return true
+      const perms = Array.isArray(this.permissions) ? this.permissions : []
+      return ['review:pages', 'approve:pages', 'manage:pages', 'manage:system'].some(p => perms.includes(p))
+    },
     userName: get('user/name'),
     userEmail: get('user/email'),
     pictureUrl: get('user/pictureUrl'),
@@ -515,7 +521,7 @@ export default {
     currentSectionTitle () {
       const path = this.$route.path
       const titles = {
-        '/dashboard': 'Dashboard',
+        '/dashboard': 'Painel Geral',
         '/general': 'Configurações Gerais',
         '/locale': 'Localização e Idiomas',
         '/navigation': 'Navegação e Menus',
@@ -524,7 +530,7 @@ export default {
         '/theme': 'Personalização do Tema',
         '/groups': 'Grupos e Permissões',
         '/users': 'Contas de Usuários',
-        '/analytics': 'Métricas e Analytics',
+        '/analytics': 'Métricas e Análises',
         '/auth': 'Autenticação e Acesso',
         '/comments': 'Moderação de Comentários',
         '/rendering': 'Mecanismos de Renderização',

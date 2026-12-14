@@ -3,16 +3,16 @@
     v-layout(row, wrap)
       v-flex(xs12)
         .admin-header
-          img(src='/_assets/svg/icon-registry-editor.svg', alt='Logging', style='width: 80px;')
+          img(src='/_assets/svg/icon-registry-editor.svg', alt='Registros e Logs', style='width: 80px;')
           .admin-header-title
-            .headline.primary--text Logging
-            .subtitle-1.grey--text Configure the system logger(s) #[v-chip(label, color='primary', small).white--text coming soon]
+            .headline.primary--text Registros e Logs
+            .subtitle-1.grey--text Configurar os registradores do sistema #[v-chip(label, color='primary', small).white--text em breve]
           v-spacer
           v-btn(outline, color='grey', @click='refresh', large)
             v-icon refresh
           v-btn(color='black', disabled, depressed, @click='toggleConsole', large)
             v-icon check
-            span Live Trail
+            span Console em Tempo Real
           v-btn(color='success', @click='save', depressed, large)
             v-icon(left) check
             span {{$t('common:actions.apply')}}
@@ -24,8 +24,8 @@
 
             v-tab-item(key='settings', :transition='false', :reverse-transition='false')
               v-card.pa-3(flat, tile)
-                .body-2.grey--text.text--darken-1 Select which logging service to enable:
-                .caption.grey--text.pb-2 Some loggers require additional configuration in their dedicated tab (when selected).
+                .body-2.grey--text.text--darken-1 Selecione qual serviço de log ativar:
+                .caption.grey--text.pb-2 Alguns registradores exigem configuração adicional em sua aba dedicada (quando selecionada).
                 v-form
                   v-checkbox.my-0(
                     v-for='(logger, n) in loggers'
@@ -46,8 +46,8 @@
                   .caption {{logger.description}}
                   .caption: a(:href='logger.website') {{logger.website}}
                   v-divider.mt-3
-                  v-subheader.pl-0 Logger Configuration
-                  .body-1.ml-3(v-if='!logger.config || logger.config.length < 1') This logger has no configuration options you can modify.
+                  v-subheader.pl-0 Configuração do Registrador
+                  .body-1.ml-3(v-if='!logger.config || logger.config.length < 1') Este registrador não possui opções de configuração modificáveis.
                   template(v-else, v-for='cfg in logger.config')
                     v-select(
                       v-if='cfg.value.type === "string" && cfg.value.enum'
@@ -85,8 +85,8 @@
                       :class='cfg.value.hint ? "mb-2" : ""'
                       )
                   v-divider.mt-3
-                  v-subheader.pl-0 Log Level
-                  .body-1.ml-3 Select the minimum error level that will be reported to this logger.
+                  v-subheader.pl-0 Nível de Log
+                  .body-1.ml-3 Selecione o nível mínimo de erro que será reportado a este registrador.
                   v-layout(row)
                     v-flex(xs12, md6, lg4)
                       .pt-3
@@ -95,10 +95,10 @@
                           outline
                           background-color='grey lighten-2'
                           :items='levels'
-                          label='Level'
+                          label='Nível'
                           v-model='logger.level'
                           prepend-icon='graphic_eq'
-                          hint='Default: warn'
+                          hint='Padrão: warn'
                           persistent-hint
                         )
 
@@ -133,7 +133,7 @@ export default {
     async refresh() {
       await this.$apollo.queries.loggers.refetch()
       this.$store.commit('showNotification', {
-        message: 'List of loggers has been refreshed.',
+        message: 'Lista de registradores atualizada.',
         style: 'success',
         icon: 'cached'
       })
@@ -152,7 +152,7 @@ export default {
         }
       })
       this.$store.commit('showNotification', {
-        message: 'Logging configuration saved successfully.',
+        message: 'Configuração de logs salva com sucesso.',
         style: 'success',
         icon: 'check'
       })

@@ -41,7 +41,7 @@
             v-switch(
               dark
               color='blue lighten-5'
-              label='Active'
+              label='Ativo'
               v-model='provider.isEnabled'
               hide-details
               inset

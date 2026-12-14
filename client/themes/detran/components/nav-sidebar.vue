@@ -57,7 +57,7 @@
 
     //- Navegação: Menu Curado
     nav#detran-sidebar-nav.detran-sidebar__nav(v-if='navTab === "menu"')
-      p.detran-sidebar__section-label Principal
+      p.detran-sidebar__section-label Nosso Espaço
 
       template(v-for='item in parsedNavTree')
 
@@ -181,7 +181,7 @@
     //- Navegação: Browse mode (árvore de páginas hierárquica dinâmica via GraphQL)
     nav.detran-sidebar__nav.detran-sidebar__tree(v-else-if='navTab === "browse"')
       .detran-sidebar__tree-header
-        p.detran-sidebar__section-label Árvore de Diretórios
+        p.detran-sidebar__section-label Explorar Conteúdos
         .detran-sidebar__tree-actions
           button.detran-sidebar__tree-action-btn(
             @click='refreshTree'
@@ -209,7 +209,7 @@
           :locale='locale'
         )
       template(v-else)
-        p.detran-sidebar__empty Nenhuma página encontrada
+        p.detran-sidebar__empty Ainda não há páginas por aqui
 
     //- Modal do Usuário (Perfil / Sair)
     v-dialog(
@@ -244,8 +244,8 @@
             .detran-user-modal__item-icon
               v-icon(size='18' color='#288b4a') mdi-account-circle-outline
             .detran-user-modal__item-text
-              span.detran-user-modal__item-title Perfil
-              span.detran-user-modal__item-desc Acessar suas informações e preferências
+              span.detran-user-modal__item-title Meu Espaço
+              span.detran-user-modal__item-desc Suas informações, contribuições e preferências
             v-icon(size='16' color='#94a3b8') mdi-chevron-right
 
           //- Opção Sair quando autenticado
@@ -270,8 +270,8 @@
             .detran-user-modal__item-icon
               v-icon(size='18' color='#288b4a') mdi-login
             .detran-user-modal__item-text
-              span.detran-user-modal__item-title Entrar
-              span.detran-user-modal__item-desc Fazer login no sistema
+              span.detran-user-modal__item-title Entrar para Colaborar
+              span.detran-user-modal__item-desc Acesse sua conta de servidor
             v-icon(size='16' color='#94a3b8') mdi-chevron-right
 </template>
 

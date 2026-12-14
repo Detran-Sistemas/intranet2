@@ -5,8 +5,8 @@
         .admin-header
           img.animated.fadeInUp(src='/_assets/svg/icon-triangle-arrow.svg', alt='Navigation', style='width: 80px;')
           .admin-header-title
-            .headline.primary--text.animated.fadeInLeft {{$t('navigation.title')}}
-            .subtitle-1.grey--text.animated.fadeInLeft.wait-p4s {{$t('navigation.subtitle')}}
+            .headline.primary--text.animated.fadeInLeft {{$t('admin:navigation.title')}}
+            .subtitle-1.grey--text.animated.fadeInLeft.wait-p4s {{$t('admin:navigation.subtitle')}}
           v-spacer
           v-btn.animated.fadeInDown.wait-p3s(icon, outlined, color='grey', href='https://docs.requarks.io/navigation', target='_blank')
             v-icon mdi-help-circle
@@ -92,7 +92,7 @@
                       .detran-nav-list-wrapper
                         .detran-nav-empty(v-if='currentTree.length < 1')
                           v-icon(color='rgba(255,255,255,0.4)', size='36') mdi-alert-circle-outline
-                          p.caption.mt-2.mb-0(style='color: rgba(255,255,255,0.7);') {{$t('navigation.emptyList')}}
+                          p.caption.mt-2.mb-0(style='color: rgba(255,255,255,0.7);') {{$t('admin:navigation.emptyList')}}
                         draggable(
                           v-model='currentTree'
                           handle='.drag-handle'
@@ -236,14 +236,14 @@
                         v-card-text.px-5.py-0
                           v-text-field(
                             outlined
-                            :label='$t("navigation.label")'
+                            :label='$t("admin:navigation.label")'
                             prepend-inner-icon='mdi-format-title'
                             v-model='current.label'
                             counter='255'
                           )
                           v-text-field.mt-1(
                             outlined
-                            :label='$t("navigation.icon")'
+                            :label='$t("admin:navigation.icon")'
                             prepend-inner-icon='mdi-dice-5'
                             v-model='current.icon'
                             hide-details
@@ -268,7 +268,7 @@
                                 span Início
                           v-select.mt-3(
                             outlined
-                            :label='$t("navigation.targetType")'
+                            :label='$t("admin:navigation.targetType")'
                             prepend-inner-icon='mdi-near-me'
                             :items='navTypes'
                             v-model='current.targetType'
@@ -277,7 +277,7 @@
                           v-text-field.mt-3(
                             v-if='current.targetType === `external` || current.targetType === `externalblank`'
                             outlined
-                            :label='$t("navigation.target")'
+                            :label='$t("admin:navigation.target")'
                             prepend-inner-icon='mdi-link-variant'
                             v-model='current.target'
                             hide-details
@@ -293,7 +293,7 @@
                           v-text-field.mt-3(
                             v-else-if='current.targetType === `search`'
                             outlined
-                            :label='$t("navigation.navType.searchQuery")'
+                            :label='$t("admin:navigation.navType.searchQuery")'
                             prepend-inner-icon='mdi-magnify'
                             v-model='current.target'
                             hide-details
@@ -329,7 +329,7 @@
                         v-card-text.px-5.py-0
                           v-text-field(
                             outlined
-                            :label='$t("navigation.label")'
+                            :label='$t("admin:navigation.label")'
                             prepend-inner-icon='mdi-format-title'
                             v-model='current.label'
                             counter='255'
@@ -337,7 +337,7 @@
                           v-text-field.mt-1(
                             v-if='!isHeaderSection(current)'
                             outlined
-                            :label='$t("navigation.icon")'
+                            :label='$t("admin:navigation.icon")'
                             prepend-inner-icon='mdi-dice-5'
                             v-model='current.icon'
                             hide-details
@@ -407,7 +407,7 @@
                         .detran-empty-editor.d-flex.flex-column.align-center.justify-center.pa-8(style='min-height: 400px;')
                           .detran-empty-icon.mb-3
                             v-icon(size='48', color='#64748b') mdi-cursor-default-click-outline
-                          .subtitle-1.font-weight-bold(style='color: #334155;') {{$t('navigation.selectItem')}}
+                          .subtitle-1.font-weight-bold(style='color: #334155;') {{$t('admin:navigation.selectItem')}}
                           .caption.text-center.mt-1(style='color: #64748b; max-width: 320px;') Selecione um item da árvore de navegação à esquerda para editar seu título, destino, ícone ou regras de visibilidade.
 
     v-dialog(v-model='copyFromLocaleDialogIsShown', max-width='650', persistent)
@@ -471,11 +471,11 @@ export default {
   computed: {
     navTypes () {
       return [
-        { text: this.$t('navigation.navType.external'), value: 'external' },
-        { text: this.$t('navigation.navType.externalblank'), value: 'externalblank' },
-        { text: this.$t('navigation.navType.home'), value: 'home' },
-        { text: this.$t('navigation.navType.page'), value: 'page' }
-        // { text: this.$t('navigation.navType.searchQuery'), value: 'search' }
+        { text: this.$t('admin:navigation.navType.external'), value: 'external' },
+        { text: this.$t('admin:navigation.navType.externalblank'), value: 'externalblank' },
+        { text: this.$t('admin:navigation.navType.home'), value: 'home' },
+        { text: this.$t('admin:navigation.navType.page'), value: 'page' }
+        // { text: this.$t('admin:navigation.navType.searchQuery'), value: 'search' }
       ]
     },
     locales () {
@@ -885,12 +885,12 @@ export default {
         })
         if (_.get(resp, 'data.navigation.updateTree.responseResult.succeeded', false) && _.get(resp, 'data.navigation.updateConfig.responseResult.succeeded', false)) {
           this.$store.commit('showNotification', {
-            message: this.$t('navigation.saveSuccess'),
+            message: this.$t('admin:navigation.saveSuccess'),
             style: 'success',
             icon: 'check'
           })
         } else {
-          throw new Error(_.get(resp, 'data.navigation.updateTree.responseResult.message', 'An unexpected error occurred.'))
+          throw new Error(_.get(resp, 'data.navigation.updateTree.responseResult.message', 'Ocorreu um erro inesperado.'))
         }
       } catch (err) {
         this.$store.commit('pushGraphError', err)
@@ -901,7 +901,7 @@ export default {
       await this.$apollo.queries.trees.refetch()
       this.current = {}
       this.$store.commit('showNotification', {
-        message: 'Navigation has been refreshed.',
+        message: 'Navegação atualizada com sucesso.',
         style: 'success',
         icon: 'cached'
       })

@@ -211,7 +211,7 @@ export default {
         } else {
           this.$store.commit('showNotification', {
             style: 'red',
-            message: _.get(resp, 'data.authentication.createApiKey.responseResult.message', 'An unexpected error occurred.'),
+            message: _.get(resp, 'data.authentication.createApiKey.responseResult.message', 'Ocorreu um erro inesperado.'),
             icon: 'alert'
           })
         }

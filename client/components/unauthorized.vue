@@ -12,14 +12,14 @@
         .detran-feedback-header
           a.detran-feedback-brand(href='/' title='Ir para a página inicial da Intranet')
             img.detran-feedback-brand__img(src='/_assets/img/detran-logo-white.png' alt='Detran-MG')
-            span.detran-feedback-brand__badge Intranet Corporativa
+            span.detran-feedback-brand__badge Nossa Intranet Corporativa
 
         //- Card Central Glassmorphism
         .detran-feedback-card
           //- Badge de Status
           .detran-feedback-card__badge.detran-feedback-card__badge--warning
             v-icon(size='14' color='#b45309') mdi-shield-lock-outline
-            span 403 • Acesso Restrito
+            span 403 • Espaço de Equipe
 
           //- Ícone Visual Central
           .detran-feedback-visual.detran-feedback-visual--warning
@@ -28,9 +28,9 @@
               v-icon(size='40' color='#d97706') mdi-lock-outline
 
           //- Título e Mensagem Human-Centric
-          h1.detran-feedback-card__title Conteúdo Restrito
+          h1.detran-feedback-card__title Espaço dedicado a uma equipe específica
           p.detran-feedback-card__subtitle
-            | Você não possui permissão para visualizar este conteúdo ou realizar esta operação com seu perfil atual. Caso necessite de liberação, autentique-se com sua conta corporativa ou solicite autorização ao gestor da área.
+            | Este conteúdo é restrito a um grupo específico da nossa intranet. Se você precisa acessar ou colaborar por aqui, entre com sua conta corporativa ou peça ao gestor da sua área para liberar sua participação.
 
           //- Ações de Navegação e Autenticação
           .detran-feedback-actions

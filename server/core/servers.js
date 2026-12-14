@@ -7,6 +7,7 @@ const _ = require('lodash')
 const jwt = require('jsonwebtoken')
 const cookie = require('cookie')
 const { getGraphQLSecurityOptions } = require('../helpers/graphql-security')
+const { createGraphQLAuditPlugin } = require('../helpers/security-audit-logger')
 
 /* global WIKI */
 
@@ -131,6 +132,7 @@ module.exports = {
     this.servers.graph = new ApolloServer({
       ...graphqlSchema,
       ...graphqlSecurityOptions,
+      plugins: [createGraphQLAuditPlugin()],
       context: ({ req, res }) => ({ req, res }),
       subscriptions: {
         onConnect: (connectionParams, webSocket) => {

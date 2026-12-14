@@ -113,7 +113,7 @@ export default {
     },
     title: {
       type: String,
-      default: 'Untitled Page'
+      default: 'Página sem título'
     },
     description: {
       type: String,

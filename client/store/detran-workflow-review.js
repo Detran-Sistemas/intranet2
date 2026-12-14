@@ -926,6 +926,14 @@ function buildVisualDiffDocument ({
 
               let inlineHtml = ''
               let wIdx = 0
+              const getWordContext = (startIdx, spanLen) => {
+                const prevPart = wordDiff[startIdx - 1]
+                const nextPart = wordDiff[startIdx + spanLen]
+                return {
+                  wordPrefix: prevPart && !prevPart.added && !prevPart.removed ? String(prevPart.value || '').slice(-30) : '',
+                  wordSuffix: nextPart && !nextPart.added && !nextPart.removed ? String(nextPart.value || '').slice(0, 30) : ''
+                }
+              }
               while (wIdx < wordDiff.length) {
                 const wPart = wordDiff[wIdx]
                 const wNext = wordDiff[wIdx + 1]
@@ -936,6 +944,7 @@ function buildVisualDiffDocument ({
                 } else if (wPart.removed && wNext && wNext.added) {
                   const sugId = `sug-${sugCounter++}`
                   const decision = decisions[sugId] || 'pending'
+                  const ctx = getWordContext(wIdx, 2)
                   if (decision === 'accepted') {
                     inlineHtml += escapeHtml(wNext.value)
                   } else if (decision === 'rejected') {
@@ -958,6 +967,8 @@ function buildVisualDiffDocument ({
                     rawNewMarkdown: newRaw,
                     wordOld: wPart.value,
                     wordNew: wNext.value,
+                    wordPrefix: ctx.wordPrefix,
+                    wordSuffix: ctx.wordSuffix,
                     status: decision,
                     replies: []
                   })
@@ -965,6 +976,7 @@ function buildVisualDiffDocument ({
                 } else if (wPart.added) {
                   const sugId = `sug-${sugCounter++}`
                   const decision = decisions[sugId] || 'pending'
+                  const ctx = getWordContext(wIdx, 1)
                   if (decision === 'accepted') {
                     inlineHtml += escapeHtml(wPart.value)
                   } else if (decision === 'rejected') {
@@ -986,6 +998,8 @@ function buildVisualDiffDocument ({
                     rawNewMarkdown: newRaw,
                     wordOld: '',
                     wordNew: wPart.value,
+                    wordPrefix: ctx.wordPrefix,
+                    wordSuffix: ctx.wordSuffix,
                     status: decision,
                     replies: []
                   })
@@ -993,6 +1007,7 @@ function buildVisualDiffDocument ({
                 } else if (wPart.removed) {
                   const sugId = `sug-${sugCounter++}`
                   const decision = decisions[sugId] || 'pending'
+                  const ctx = getWordContext(wIdx, 1)
                   if (decision === 'accepted') {
                     // Omite a exclusão aceita
                   } else if (decision === 'rejected') {
@@ -1014,6 +1029,8 @@ function buildVisualDiffDocument ({
                     rawNewMarkdown: newRaw,
                     wordOld: wPart.value,
                     wordNew: '',
+                    wordPrefix: ctx.wordPrefix,
+                    wordSuffix: ctx.wordSuffix,
                     status: decision,
                     replies: []
                   })
@@ -1360,6 +1377,102 @@ function replaceTextOutsideHtmlTags (html = '', targetText = '', replacementHtml
   return replaced ? parts.join('') : html
 }
 
+function escapeRegExp (str = '') {
+  return String(str || '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+}
+
+function buildMarkdownTolerantPattern (plainText = '') {
+  const tokens = String(plainText || '').trim().split(/\s+/).filter(Boolean)
+  if (tokens.length === 0 || tokens.length > 40) return null
+  const mdGap = '(?:[*_~`]{0,3}\\s+[*_~`]{0,3})'
+  return tokens.map(escapeRegExp).join(mdGap)
+}
+
+/**
+ * Substitui `target` por `replacement` preservando integralmente os marcadores Markdown
+ * do `prefix` e do `suffix` ao redor.
+ */
+function replaceWithContextMarkdownTolerant (source = '', prefix = '', target = '', suffix = '', replacement = '') {
+  const src = String(source || '')
+  if (!src) return { changed: false, text: src }
+
+  const exactNeedle = `${prefix}${target}${suffix}`
+  if (exactNeedle && src.includes(exactNeedle)) {
+    return { changed: true, text: src.replace(exactNeedle, () => `${prefix}${replacement}${suffix}`) }
+  }
+
+  const pPat = buildMarkdownTolerantPattern(prefix)
+  const sPat = buildMarkdownTolerantPattern(suffix)
+  const tPat = buildMarkdownTolerantPattern(target)
+  const boundary = '(?:[*_~`]{0,3}\\s*[*_~`]{0,3})'
+
+  if (tPat && (pPat || sPat)) {
+    const fullPat = `${pPat ? `(${pPat}${boundary})` : '()'}(${tPat})${sPat ? `(${boundary}${sPat})` : '()'}`
+    const re = new RegExp(fullPat)
+    if (re.test(src)) {
+      return {
+        changed: true,
+        text: src.replace(re, (_, p, _t, s) => `${p}${String(replacement || '').trim()}${s}`)
+      }
+    }
+  } else if (!tPat && pPat && sPat) {
+    // Inserção entre prefixo e sufixo (ex: recusar exclusão de palavra)
+    const fullPat = `(${pPat}${boundary})(${sPat})`
+    const re = new RegExp(fullPat)
+    if (re.test(src)) {
+      const leadSpace = /^\s/.test(replacement) ? ' ' : ''
+      const trailSpace = /\s$/.test(replacement) ? ' ' : ''
+      const inner = String(replacement || '').trim()
+      return {
+        changed: true,
+        text: src.replace(re, (_, p, s) => {
+          const pTrim = p.replace(/\s+$/, '')
+          const sTrim = s.replace(/^\s+/, '')
+          return `${pTrim}${leadSpace || ' '}${inner}${trailSpace || ' '}${sTrim}`
+        })
+      }
+    }
+  }
+
+  return { changed: false, text: src }
+}
+
+/**
+ * Substitui `target` por `replacement` em `source`, com fallback tolerante a marcadores inline
+ * de Markdown (`**`, `*`, `__`, `~~`, `` ` ``) caso o texto de seleção/diff tenha sido limpo.
+ */
+function replaceMarkdownTolerant (source = '', target = '', replacement = '') {
+  const src = String(source || '')
+  const needle = String(target || '')
+  if (!src || !needle) return { changed: false, text: src }
+
+  if (src.includes(needle)) {
+    return { changed: true, text: src.replace(needle, () => replacement) }
+  }
+
+  const trimmed = needle.trim()
+  if (trimmed && src.includes(trimmed)) {
+    const leadingWs = needle.match(/^\s*/)[0]
+    const trailingWs = needle.match(/\s*$/)[0]
+    const innerRep = String(replacement || '').trim()
+    const rep = innerRep ? `${leadingWs}${innerRep}${trailingWs}`.trim() : ''
+    return { changed: true, text: src.replace(trimmed, () => rep) }
+  }
+
+  // Fallback tolerante a marcações inline (**negrito**, *itálico*, `código`, ~~tachado~~)
+  const tokens = trimmed.split(/\s+/).filter(Boolean)
+  if (tokens.length > 0 && tokens.length <= 40) {
+    const mdGap = '(?:[*_~`]{0,3}\\s+[*_~`]{0,3})'
+    const pattern = tokens.map(escapeRegExp).join(mdGap)
+    const re = new RegExp(pattern)
+    if (re.test(src)) {
+      return { changed: true, text: src.replace(re, () => String(replacement || '').trim()) }
+    }
+  }
+
+  return { changed: false, text: src }
+}
+
 /**
  * Consolida a decisão de aceitar ou recusar uma sugestão diretamente no Markdown do rascunho.
  */
@@ -1368,49 +1481,93 @@ function applySuggestionDecisionToMarkdown ({
   suggestion = {},
   decision = 'accept'
 } = {}) {
-  let content = String(draftContent || '')
+  const content = String(draftContent || '')
   if (!suggestion) return content
 
   // Sugestão de Redação criada pelo Revisor (TextQuoteSelector com suggestedReplacement)
   if (suggestion.suggestedReplacement && suggestion.quote) {
-    if (decision === 'accept') {
-      return content.replace(suggestion.quote, suggestion.suggestedReplacement)
+    if (decision === 'accept' || decision === 'accepted') {
+      const res = replaceMarkdownTolerant(content, suggestion.quote, suggestion.suggestedReplacement)
+      return res.text
     }
-    if (decision === 'restore' || decision === 'pending') {
-      return content.replace(suggestion.suggestedReplacement, suggestion.quote)
+    if (decision === 'reject' || decision === 'rejected' || decision === 'restore' || decision === 'pending') {
+      const res = replaceMarkdownTolerant(content, suggestion.suggestedReplacement, suggestion.quote)
+      return res.text
     }
     return content
   }
 
+  const hasWordDiff = typeof suggestion.wordOld === 'string' || typeof suggestion.wordNew === 'string'
+  const wordOld = typeof suggestion.wordOld === 'string' ? suggestion.wordOld : ''
+  const wordNew = typeof suggestion.wordNew === 'string' ? suggestion.wordNew : ''
+  const wordPrefix = typeof suggestion.wordPrefix === 'string' ? suggestion.wordPrefix : ''
+  const wordSuffix = typeof suggestion.wordSuffix === 'string' ? suggestion.wordSuffix : ''
+
   // Sugestão de Diff do Autor:
-  // No rascunho atual, `newText` / `rawNewMarkdown` já está no `draftContent`.
-  // Portanto, 'accept' mantém o novo texto; 'reject' reverte para o texto original (`wordOld` ou `rawOldMarkdown`).
-  if (decision === 'reject') {
-    if (typeof suggestion.wordNew === 'string' && suggestion.wordNew.length > 0 && typeof suggestion.wordOld === 'string' && suggestion.rawNewMarkdown) {
-      const revertedBlock = suggestion.rawNewMarkdown.replace(suggestion.wordNew, suggestion.wordOld)
-      return content.replace(suggestion.rawNewMarkdown, revertedBlock)
+  // No rascunho submetido, `newText` / `rawNewMarkdown` já está no `draftContent`.
+  // 'reject' reverte para o texto original (`wordOld` ou `rawOldMarkdown`);
+  // 'restore' / 'accept' / 'pending' (após reject) reaplica o novo texto (`wordNew` ou `rawNewMarkdown`).
+  if (decision === 'reject' || decision === 'rejected') {
+    if (hasWordDiff) {
+      // Caso 1: substituição ou adição de palavra/trecho (wordNew presente)
+      if (wordNew.length > 0) {
+        if (suggestion.rawNewMarkdown && content.includes(suggestion.rawNewMarkdown)) {
+          const inner = replaceMarkdownTolerant(suggestion.rawNewMarkdown, wordNew, wordOld)
+          if (inner.changed) {
+            return content.replace(suggestion.rawNewMarkdown, () => inner.text)
+          }
+        }
+        // Quando o bloco já teve outras alterações aplicadas, contextualiza preservando Markdown de prefix/suffix
+        if (wordPrefix || wordSuffix) {
+          const ctxRes = replaceWithContextMarkdownTolerant(content, wordPrefix, wordNew, wordSuffix, wordOld)
+          if (ctxRes.changed) return ctxRes.text
+        }
+        const directRes = replaceMarkdownTolerant(content, wordNew, wordOld)
+        if (directRes.changed) return directRes.text
+      }
+      // Caso 2: exclusão de palavra/trecho recusada (wordNew === '', restaurar wordOld)
+      if (!wordNew && wordOld.length > 0) {
+        if (wordPrefix || wordSuffix) {
+          const ctxRes = replaceWithContextMarkdownTolerant(content, wordPrefix, '', wordSuffix, wordOld)
+          if (ctxRes.changed) return ctxRes.text
+        }
+      }
     }
+
     if (suggestion.rawNewMarkdown && suggestion.rawOldMarkdown) {
-      return content.replace(suggestion.rawNewMarkdown, suggestion.rawOldMarkdown)
+      if (content.includes(suggestion.rawNewMarkdown)) {
+        return content.replace(suggestion.rawNewMarkdown, () => suggestion.rawOldMarkdown)
+      }
     }
     if (suggestion.rawNewMarkdown && !suggestion.rawOldMarkdown) {
       return content.replace(suggestion.rawNewMarkdown, '').replace(/\n{3,}/g, '\n\n').trim()
     }
     if (!suggestion.rawNewMarkdown && suggestion.rawOldMarkdown) {
-      return `${content}\n\n${suggestion.rawOldMarkdown}`.trim()
-    }
-  }
-
-  if (decision === 'restore' || decision === 'pending') {
-    if (typeof suggestion.wordNew === 'string' && typeof suggestion.wordOld === 'string' && suggestion.rawNewMarkdown) {
-      const revertedBlock = suggestion.rawNewMarkdown.replace(suggestion.wordNew, suggestion.wordOld)
-      if (content.includes(revertedBlock)) {
-        return content.replace(revertedBlock, suggestion.rawNewMarkdown)
+      if (!content.includes(suggestion.rawOldMarkdown)) {
+        return `${content}\n\n${suggestion.rawOldMarkdown}`.trim()
       }
     }
+    return content
+  }
+
+  if (decision === 'restore' || decision === 'pending' || decision === 'accept' || decision === 'accepted') {
+    if (hasWordDiff) {
+      if (wordOld.length > 0) {
+        if (wordPrefix || wordSuffix) {
+          const ctxRes = replaceWithContextMarkdownTolerant(content, wordPrefix, wordOld, wordSuffix, wordNew)
+          if (ctxRes.changed) return ctxRes.text
+        }
+        const directRes = replaceMarkdownTolerant(content, wordOld, wordNew)
+        if (directRes.changed) return directRes.text
+      } else if (wordNew.length > 0 && (wordPrefix || wordSuffix)) {
+        const ctxRes = replaceWithContextMarkdownTolerant(content, wordPrefix, '', wordSuffix, wordNew)
+        if (ctxRes.changed) return ctxRes.text
+      }
+    }
+
     if (suggestion.rawNewMarkdown && suggestion.rawOldMarkdown) {
       if (content.includes(suggestion.rawOldMarkdown)) {
-        return content.replace(suggestion.rawOldMarkdown, suggestion.rawNewMarkdown)
+        return content.replace(suggestion.rawOldMarkdown, () => suggestion.rawNewMarkdown)
       }
     }
     if (suggestion.rawNewMarkdown && !suggestion.rawOldMarkdown) {
@@ -1478,6 +1635,268 @@ function sortReviewItems (items = [], { reviewedTimestamps = {}, fallbackCreated
     .map(w => w.item)
 }
 
+// =============================================================================
+// GOVERNANÇA DE LOCAL DE PUBLICAÇÃO (Espelho de server/detran/workflow/path-validator.js)
+// =============================================================================
+
+const RESERVED_PREFIXES = new Set([
+  'login',
+  'logout',
+  'register',
+  'verify',
+  'login-reset',
+  'admin',
+  'apps',
+  'sso',
+  'api',
+  'upload',
+  'graphql',
+  'graphql-subscriptions',
+  'favicons',
+  'fonts',
+  'img',
+  'js',
+  'svg',
+  'healthz',
+  'robots.txt',
+  '_assets',
+  '_userav',
+  '.well-known'
+])
+
+const LOCALE_SEGMENT_REGEX = /^[A-Z]{2}(-[A-Z]{2})?$/i
+const TEMPORARY_DRAFT_REGEX = /^rascunhos\/novo-/i
+// eslint-disable-next-line no-control-regex
+const INVALID_CHARS_REGEX = /[\\#$^=*;:&?()[\]{}"'><,@!%`~|\s\x00-\x1f\x7f-\x9f]/
+
+function isTemporaryDraftPath (rawPath) {
+  if (typeof rawPath !== 'string') {
+    return false
+  }
+  const cleaned = rawPath.trim().replace(/^\/+/, '')
+  return TEMPORARY_DRAFT_REGEX.test(cleaned)
+}
+
+function slugifyPathSegment (text = '') {
+  return String(text || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9_\s-]/g, '')
+    .trim()
+    .replace(/\s+/g, '-')
+    .replace(/-+/g, '-')
+    .replace(/^-+|-+$/g, '')
+}
+
+function normalizePathSegment (segment = '') {
+  const trimmed = String(segment || '').trim()
+  if (!trimmed || trimmed === '.' || trimmed === '..') {
+    return ''
+  }
+  if (/^[A-Za-z0-9_](?:[A-Za-z0-9_-]*[A-Za-z0-9_])?$/.test(trimmed)) {
+    return trimmed
+  }
+  return slugifyPathSegment(trimmed)
+}
+
+function splitPathToFolderAndSlug (rawPath = '') {
+  if (typeof rawPath !== 'string') {
+    return { folderPath: '', slug: '' }
+  }
+  const cleaned = rawPath.trim().replace(/^\/+|\/+$/g, '')
+  if (!cleaned || isTemporaryDraftPath(cleaned)) {
+    return { folderPath: '', slug: '' }
+  }
+  const parts = cleaned.split('/').filter(Boolean)
+  if (parts.length === 0) {
+    return { folderPath: '', slug: '' }
+  }
+  if (parts.length === 1) {
+    return { folderPath: '', slug: parts[0] }
+  }
+  return {
+    folderPath: parts.slice(0, -1).join('/'),
+    slug: parts[parts.length - 1]
+  }
+}
+
+function composeTargetPath ({ baseFolder = '', newSubfolder = '', slug = '' } = {}) {
+  const baseSegments = String(baseFolder || '')
+    .split('/')
+    .map(s => s.trim())
+    .filter(s => s && s !== '.' && s !== '..')
+
+  const subfolderSegments = String(newSubfolder || '')
+    .split('/')
+    .map(s => normalizePathSegment(s))
+    .filter(Boolean)
+
+  const slugSegments = String(slug || '')
+    .split('/')
+    .map(s => normalizePathSegment(s))
+    .filter(Boolean)
+
+  return [...baseSegments, ...subfolderSegments, ...slugSegments].join('/')
+}
+
+function validateClientTargetPath (rawPath) {
+  if (typeof rawPath !== 'string') {
+    return {
+      valid: false,
+      normalizedPath: '',
+      isTemporary: false,
+      isReserved: false,
+      reason: 'O caminho deve ser uma string.',
+      code: 'INVALID_TYPE'
+    }
+  }
+
+  const normalizedPath = rawPath.trim()
+  if (!normalizedPath) {
+    return {
+      valid: false,
+      normalizedPath: '',
+      isTemporary: false,
+      isReserved: false,
+      reason: 'O caminho do documento não pode ser vazio.',
+      code: 'EMPTY_PATH'
+    }
+  }
+
+  if (normalizedPath.startsWith('/') || normalizedPath.endsWith('/')) {
+    return {
+      valid: false,
+      normalizedPath,
+      isTemporary: false,
+      isReserved: false,
+      reason: 'O caminho não pode começar ou terminar com "/".',
+      code: 'OUTER_SLASH'
+    }
+  }
+
+  if (normalizedPath.includes('//')) {
+    return {
+      valid: false,
+      normalizedPath,
+      isTemporary: false,
+      isReserved: false,
+      reason: 'O caminho não pode conter barras duplicadas ("//").',
+      code: 'DOUBLE_SLASH'
+    }
+  }
+
+  if (INVALID_CHARS_REGEX.test(normalizedPath)) {
+    return {
+      valid: false,
+      normalizedPath,
+      isTemporary: false,
+      isReserved: false,
+      reason: 'O caminho contém espaços, barras invertidas ou caracteres inválidos.',
+      code: 'INVALID_CHARS'
+    }
+  }
+
+  const segments = normalizedPath.split('/')
+  if (normalizedPath.includes('..') || segments.some(seg => seg === '.' || seg === '..' || seg.length === 0)) {
+    return {
+      valid: false,
+      normalizedPath,
+      isTemporary: false,
+      isReserved: false,
+      reason: 'O caminho não pode conter segmentos "." ou "..".',
+      code: 'PATH_TRAVERSAL'
+    }
+  }
+
+  const firstSection = segments[0]
+  if (firstSection.length <= 1) {
+    return {
+      valid: false,
+      normalizedPath,
+      isTemporary: false,
+      isReserved: true,
+      reason: 'O primeiro segmento do caminho deve possuir mais de 1 caractere.',
+      code: 'SINGLE_CHAR_PREFIX'
+    }
+  }
+
+  if (RESERVED_PREFIXES.has(firstSection.toLowerCase())) {
+    return {
+      valid: false,
+      normalizedPath,
+      isTemporary: false,
+      isReserved: true,
+      reason: `O prefixo "${firstSection}" é reservado pelo sistema.`,
+      code: 'RESERVED_PREFIX'
+    }
+  }
+
+  if (LOCALE_SEGMENT_REGEX.test(firstSection)) {
+    return {
+      valid: false,
+      normalizedPath,
+      isTemporary: false,
+      isReserved: true,
+      reason: `O prefixo "${firstSection}" é reservado para código de idioma.`,
+      code: 'LOCALE_PREFIX'
+    }
+  }
+
+  if (normalizedPath.includes('.')) {
+    return {
+      valid: false,
+      normalizedPath,
+      isTemporary: false,
+      isReserved: false,
+      reason: 'O caminho do documento não pode conter ponto (".").',
+      code: 'DOT_NOT_ALLOWED'
+    }
+  }
+
+  if (isTemporaryDraftPath(normalizedPath)) {
+    return {
+      valid: false,
+      normalizedPath,
+      isTemporary: true,
+      isReserved: false,
+      reason: 'Caminho temporário de rascunho; defina um endereço definitivo antes da publicação.',
+      code: 'TEMPORARY_PATH_NOT_ALLOWED'
+    }
+  }
+
+  return {
+    valid: true,
+    normalizedPath,
+    isTemporary: false,
+    isReserved: false,
+    reason: null,
+    code: null
+  }
+}
+
+function canUserDefineTargetPath ({
+  state = '',
+  pageId = null,
+  isAuthor = false,
+  canReviewOrApprove = false,
+  isSuperAdmin = false
+} = {}) {
+  if (pageId) {
+    return false
+  }
+  if (!state || ['published', 'archived', 'periodic_review', 'revisao_periodica'].includes(state)) {
+    return false
+  }
+  if (!canReviewOrApprove && !isSuperAdmin) {
+    return false
+  }
+  if (isAuthor && !isSuperAdmin) {
+    return false
+  }
+  return true
+}
+
 module.exports = {
   generateDiffPatch,
   renderDiffHtml,
@@ -1495,5 +1914,15 @@ module.exports = {
   createTextQuoteSelectorFromText,
   buildVisualDiffDocument,
   applySuggestionDecisionToMarkdown,
-  sortReviewItems
+  sortReviewItems,
+  RESERVED_PREFIXES,
+  LOCALE_SEGMENT_REGEX,
+  TEMPORARY_DRAFT_REGEX,
+  INVALID_CHARS_REGEX,
+  isTemporaryDraftPath,
+  slugifyPathSegment,
+  splitPathToFolderAndSlug,
+  composeTargetPath,
+  validateClientTargetPath,
+  canUserDefineTargetPath
 }

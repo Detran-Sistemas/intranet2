@@ -6,6 +6,10 @@ const {
   partitionDashboardDrafts,
   getTab2DraftActions
 } = require('../../../../client/store/detran-workflow-dashboard')
+const {
+  hasDocumentCreatePermission,
+  buildOneClickNewDraftUrl
+} = require('../../../../client/themes/default/components/transparent-editor/utils/editor-controller')
 const DraftModel = require('../../../models/detranWfDraft')
 const CommentModel = require('../../../models/detranWfComment')
 const EventModel = require('../../../models/detranWfEvent')
@@ -260,10 +264,17 @@ describe('Etapa 3.2: Central de Tarefas (/w) e Notificador no Cabeçalho', () =>
     })
 
     it('deve retornar rascunhos filtrados por autor em drafts(authorId)', async () => {
-      const resAuthor100 = await workflowResolvers.DetranWorkflowQuery.drafts(
+      const resUnauth = await workflowResolvers.DetranWorkflowQuery.drafts(
         null,
         { authorId: 100 },
         {}
+      )
+      expect(resUnauth).toEqual([])
+
+      const resAuthor100 = await workflowResolvers.DetranWorkflowQuery.drafts(
+        null,
+        { authorId: 100 },
+        { user: { id: 100, permissions: ['read:pages', 'write:drafts'] } }
       )
 
       expect(resAuthor100.length).toBe(2)
@@ -316,7 +327,7 @@ describe('Etapa 3.2: Central de Tarefas (/w) e Notificador no Cabeçalho', () =>
       const resExpiring = await workflowResolvers.DetranWorkflowQuery.drafts(
         null,
         { state: 'periodic_review' },
-        {}
+        { user: { id: 200, permissions: ['read:pages', 'review:pages'] } }
       )
 
       expect(resExpiring.length).toBe(1)
@@ -397,6 +408,17 @@ describe('Etapa 3.2: Central de Tarefas (/w) e Notificador no Cabeçalho', () =>
       expect(changesActions.editRoute).toBe('/review/45?edit=1')
       expect(changesActions.editLabel).toBe('Editar e Corrigir')
       expect(changesActions.canRetract).toBe(false)
+    })
+
+    it('libera botão + Novo Documento em 1 clique para write:drafts e gera URL ?edit=1', () => {
+      expect(hasDocumentCreatePermission(['read:pages', 'write:drafts'])).toBe(true)
+      expect(hasDocumentCreatePermission(['read:pages', 'write:pages'])).toBe(true)
+      expect(hasDocumentCreatePermission(['read:pages', 'manage:pages'])).toBe(true)
+      expect(hasDocumentCreatePermission(['manage:system'])).toBe(true)
+      expect(hasDocumentCreatePermission(['read:pages'])).toBe(false)
+
+      const url = buildOneClickNewDraftUrl('pt-br', 1733145600000)
+      expect(url).toBe('/pt-br/rascunhos/novo-1733145600000?edit=1')
     })
   })
 })

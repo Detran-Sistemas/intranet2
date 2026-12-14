@@ -12,6 +12,7 @@ import { InMemoryCache } from 'apollo-cache-inmemory'
 import { getMainDefinition } from 'apollo-utilities'
 import VueApollo from 'vue-apollo'
 import Vuetify from 'vuetify/lib'
+import pt from 'vuetify/es5/locale/pt'
 import Velocity from 'velocity-animate'
 import Vuescroll from 'vuescroll/dist/vuescroll-native'
 import Hammer from 'hammerjs'
@@ -70,7 +71,7 @@ const graphQLLink = ApolloLink.from([
       }
       store.commit('showNotification', {
         style: 'red',
-        message: isAuthError ? `Sua sessão expirou ou você não tem autorização para acessar este recurso.` : `An unexpected error occurred.`,
+        message: isAuthError ? `Sua sessão expirou ou você não tem autorização para acessar este recurso.` : `Ocorreu um erro inesperado.`,
         icon: 'alert'
       })
     }
@@ -85,7 +86,7 @@ const graphQLLink = ApolloLink.from([
       }
       store.commit('showNotification', {
         style: 'red',
-        message: `Network Error: ${networkError.message}`,
+        message: `Erro de rede: ${networkError.message}`,
         icon: 'alert'
       })
     }
@@ -199,6 +200,7 @@ Vue.component('VCardChin', () => import(/* webpackPrefetch: true, webpackChunkNa
 Vue.component('VCardInfo', () => import(/* webpackPrefetch: true, webpackChunkName: "ui-extra" */ './components/common/v-card-info.vue'))
 Vue.component('Welcome', () => import(/* webpackChunkName: "welcome" */ './components/welcome.vue'))
 Vue.component('Workflow', () => import(/* webpackChunkName: "workflow" */ './components/workflow.vue'))
+Vue.component('Comunicados', () => import(/* webpackChunkName: "comunicados" */ './components/comunicados.vue'))
 
 Vue.component('NavFooter', () => import(/* webpackChunkName: "theme" */ './themes/' + siteConfig.theme + '/components/nav-footer.vue'))
 Vue.component('Page', () => import(/* webpackChunkName: "theme" */ './themes/' + siteConfig.theme + '/components/page.vue'))
@@ -235,6 +237,10 @@ let bootstrap = () => {
     store,
     i18n,
     vuetify: new Vuetify({
+      lang: {
+        locales: { pt },
+        current: 'pt'
+      },
       rtl: siteConfig.rtl,
       theme: {
         dark: darkModeEnabled,

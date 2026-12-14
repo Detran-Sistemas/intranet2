@@ -12,14 +12,14 @@
         .detran-feedback-header
           a.detran-feedback-brand(href='/' title='Ir para a página inicial da Intranet')
             img.detran-feedback-brand__img(src='/_assets/img/detran-logo-white.png' alt='Detran-MG')
-            span.detran-feedback-brand__badge Intranet Corporativa
+            span.detran-feedback-brand__badge Nossa Intranet Corporativa
 
         //- Card Central Glassmorphism (Modo Criador / Autor)
         .detran-feedback-card
           //- Badge de Oportunidade
           .detran-feedback-card__badge.detran-feedback-card__badge--success
             v-icon(size='14' color='#206e3b') mdi-sparkles
-            span Novo Espaço • Pronto para Publicação
+            span Espaço Aberto • Construa Conosco
 
           //- Ícone Visual Central de Criação
           .detran-feedback-visual.detran-feedback-visual--success
@@ -28,9 +28,9 @@
               v-icon(size='40' color='#288b4a') mdi-file-document-plus-outline
 
           //- Título Construtivo e Empático
-          h1.detran-feedback-card__title Criar Nova Página
+          h1.detran-feedback-card__title Compartilhe um Novo Conhecimento
           p.detran-feedback-card__subtitle
-            | Este endereço ainda não possui conteúdo publicado. Como seu perfil possui permissão de edição, você pode iniciar a redação deste documento agora mesmo.
+            | Este espaço ainda está em branco na nossa intranet. Como você tem permissão de edição, que tal começar a escrever e compartilhar esse conteúdo com os demais colegas?
 
           //- Bloco de Destino / Rota
           .detran-feedback-path
@@ -49,14 +49,14 @@
             .detran-feedback-tip__icon
               v-icon(size='18' color='#288b4a') mdi-lightbulb-on-outline
             .detran-feedback-tip__text
-              strong Dica de organização:
-              |  Ao redigir o documento, defina um título descritivo e selecione tags relevantes para facilitar a busca por outros servidores.
+              strong Dica para ajudar os colegas:
+              |  Ao escrever, escolha um título claro e adicione tags para que todos encontrem facilmente este conteúdo.
 
           //- Ações de Navegação e Criação
           .detran-feedback-actions
             a.detran-btn-primary.detran-btn-primary--cta(:href='createUrl')
               v-icon(left size='20') mdi-pencil-plus-outline
-              span Criar Esta Página Agora
+              span Começar a Escrever Agora
             button.detran-btn-secondary(type='button' @click='goBack')
               v-icon(left size='18') mdi-arrow-left
               span Voltar à Página Anterior
@@ -86,7 +86,7 @@ export default {
       return (this.path || '').replace(/^\/+/, '')
     },
     createUrl () {
-      return `/e/${this.locale}/${this.cleanPath}`
+      return `/${this.locale}/${this.cleanPath}?edit=1`
     }
   },
   methods: {

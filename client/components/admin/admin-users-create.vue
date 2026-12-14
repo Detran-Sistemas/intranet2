@@ -3,11 +3,11 @@
     v-card
       .dialog-header.is-short
         v-icon.mr-3(color='white') mdi-plus
-        span New User
+        span Novo Usuário
         v-spacer
         v-btn.mx-0(color='white', outlined, disabled, dark)
           v-icon(left) mdi-database-import
-          span Bulk Import
+          span Importação em Lote
       v-card-text.pt-5
         v-select(
           :items='providers'
@@ -16,13 +16,13 @@
           outlined
           prepend-icon='mdi-domain'
           v-model='provider'
-          label='Provider'
+          label='Provedor'
           )
         v-text-field(
           outlined
           prepend-icon='mdi-at'
           v-model='email'
-          label='Email Address'
+          label='Endereço de E-mail'
           key='newUserEmail'
           persistent-hint
           ref='emailInput'
@@ -33,7 +33,7 @@
           prepend-icon='mdi-lock-outline'
           append-icon='mdi-dice-5'
           v-model='password'
-          :label='mustChangePwd ? `Temporary Password` : `Password`'
+          :label='mustChangePwd ? `Senha Temporária` : `Senha`'
           counter='255'
           @click:append='generatePwd'
           key='newUserPassword'
@@ -43,8 +43,8 @@
           outlined
           prepend-icon='mdi-account-outline'
           v-model='name'
-          label='Name'
-          :hint='provider === `local` ? `Can be changed by the user.` : `May be overwritten by the provider during login.`'
+          label='Nome'
+          :hint='provider === `local` ? `Pode ser alterado pelo usuário.` : `Pode ser sobrescrito pelo provedor durante o login.`'
           key='newUserName'
           persistent-hint
           )
@@ -56,8 +56,8 @@
           outlined
           prepend-icon='mdi-account-group'
           v-model='group'
-          label='Assign to Group(s)...'
-          hint='Note that you cannot assign users to the Administrators or Guests groups from this dialog.'
+          label='Vincular ao(s) Grupo(s)...'
+          hint='Observação: não é possível vincular usuários aos grupos Administradores ou Convidados por aqui.'
           persistent-hint
           clearable
           multiple
@@ -65,7 +65,7 @@
         v-divider
         v-checkbox(
           color='primary'
-          label='Require password change on first login'
+          label='Exigir alteração de senha no primeiro acesso'
           v-if='provider === `local`'
           v-model='mustChangePwd'
           hide-details
@@ -79,13 +79,13 @@
         //- )
       v-card-chin
         v-spacer
-        v-btn(text, @click='isShown = false') Cancel
+        v-btn(text, @click='isShown = false') Cancelar
         v-btn.px-3(depressed, color='primary', @click='newUser(false)')
           v-icon(left) mdi-chevron-right
-          span Create
+          span Criar
         v-btn.px-3(depressed, color='primary', @click='newUser(true)')
           v-icon(left) mdi-chevron-double-right
-          span Create and Close
+          span Criar e Fechar
 </template>
 
 <script>
@@ -195,7 +195,7 @@ export default {
         if (_.get(resp, 'data.users.create.responseResult.succeeded', false)) {
           this.$store.commit('showNotification', {
             style: 'success',
-            message: 'New user created successfully.',
+            message: 'Novo usuário criado com sucesso.',
             icon: 'check'
           })
 
@@ -212,7 +212,7 @@ export default {
         } else {
           this.$store.commit('showNotification', {
             style: 'red',
-            message: _.get(resp, 'data.users.create.responseResult.message', 'An unexpected error occurred.'),
+            message: _.get(resp, 'data.users.create.responseResult.message', 'Ocorreu um erro inesperado.'),
             icon: 'alert'
           })
         }

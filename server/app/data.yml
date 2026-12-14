@@ -161,9 +161,23 @@ reservedPaths:
   - logout
   - register
   - verify
+  - login-reset
+  - admin
+  - apps
+  - sso
+  - api
+  - upload
+  - graphql
+  - graphql-subscriptions
   - favicons
   - fonts
   - img
   - js
   - svg
+  - healthz
+  - robots.txt
+  - comunicados
+  - _assets
+  - _userav
+  - .well-known
 # ---------------------------------

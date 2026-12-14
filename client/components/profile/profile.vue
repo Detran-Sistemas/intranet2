@@ -35,7 +35,7 @@
                   template(v-slot:activator='{ on }')
                     v-btn(text, color='grey', small, v-on='on', @click='focusField(`iptDisplayName`)')
                       v-icon(left) mdi-pencil
-                      span {{ $t('common:actions:edit') }}
+                      span {{ $t('common:actions.edit') }}
                   v-card
                     v-text-field(
                       ref='iptDisplayName'
@@ -65,7 +65,7 @@
                   template(v-slot:activator='{ on }')
                     v-btn(text, color='grey', small, v-on='on', @click='focusField(`iptLocation`)')
                       v-icon(left) mdi-pencil
-                      span {{ $t('common:actions:edit') }}
+                      span {{ $t('common:actions.edit') }}
                   v-card
                     v-text-field(
                       ref='iptLocation'
@@ -95,7 +95,7 @@
                   template(v-slot:activator='{ on }')
                     v-btn(text, color='grey', small, v-on='on', @click='focusField(`iptJobTitle`)')
                       v-icon(left) mdi-pencil
-                      span {{ $t('common:actions:edit') }}
+                      span {{ $t('common:actions.edit') }}
                   v-card
                     v-text-field(
                       ref='iptJobTitle'
@@ -201,7 +201,7 @@
                   template(v-slot:activator='{ on }')
                     v-btn(text, color='grey', small, v-on='on', @click='focusField(`iptTimezone`)')
                       v-icon(left) mdi-pencil
-                      span {{ $t('common:actions:edit') }}
+                      span {{ $t('common:actions.edit') }}
                   v-card(flat)
                     v-select(
                       ref='iptTimezone'
@@ -244,7 +244,7 @@
                   template(v-slot:activator='{ on }')
                     v-btn(text, color='grey', small, v-on='on', @click='focusField(`iptDateFormat`)')
                       v-icon(left) mdi-pencil
-                      span {{ $t('common:actions:edit') }}
+                      span {{ $t('common:actions.edit') }}
                   v-card(flat)
                     v-select(
                       ref='iptDateFormat'
@@ -287,7 +287,7 @@
                   template(v-slot:activator='{ on }')
                     v-btn(text, color='grey', small, v-on='on', @click='focusField(`iptAppearance`)')
                       v-icon(left) mdi-pencil
-                      span {{ $t('common:actions:edit') }}
+                      span {{ $t('common:actions.edit') }}
                   v-card(flat)
                     v-select(
                       ref='iptAppearance'

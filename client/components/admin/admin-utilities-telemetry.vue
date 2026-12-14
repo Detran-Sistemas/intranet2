@@ -4,69 +4,69 @@
       .subtitle-1 {{ $t('admin:utilities.telemetryTitle') }}
     v-form
       v-card-text
-        .subtitle-2 What is telemetry?
-        .body-2.mt-3 Telemetry allows the developers of Wiki.js to improve the software by collecting basic anonymized data about its usage and the host info. #[br] This is entirely optional and #[strong absolutely no] private data (such as content or personal data) is collected.
-        .body-2.mt-3 For maximum privacy, a random client ID is generated during setup. This ID is used to group requests together while keeping complete anonymity. You can reset and generate a new one below at any time.
+        .subtitle-2 O que é telemetria?
+        .body-2.mt-3 A telemetria permite melhorar o Wiki.js coletando dados básicos e anônimos sobre o uso e informações do servidor. #[br] Isso é totalmente opcional e #[strong nenhum] dado privado (conteúdo ou dados pessoais) é coletado.
+        .body-2.mt-3 Para máxima privacidade, um ID aleatório é gerado durante a instalação para agrupar requisições anonimamente. Você pode redefini-lo abaixo a qualquer momento.
         v-divider.my-4
-        .subtitle-2 What is collected?
-        .body-2.mt-3 When telemetry is enabled, only the following data is transmitted:
+        .subtitle-2 O que é coletado?
+        .body-2.mt-3 Quando ativada, apenas os seguintes dados são transmitidos:
         v-list
           v-list-item
             v-list-item-avatar: v-icon mdi-information-outline
             v-list-item-content
-              v-list-item-title.body-2 Version of Wiki.js installed
-              v-list-item-subtitle.caption: em e.g. v2.0.123
+              v-list-item-title.body-2 Versão do Wiki.js instalada
+              v-list-item-subtitle.caption: em ex: v2.0.123
           v-list-item
             v-list-item-avatar: v-icon mdi-information-outline
             v-list-item-content
-              v-list-item-title.body-2 Basic OS information
-              v-list-item-subtitle.caption: em Platform (Linux, macOS or Windows), Total CPU cores and DB type (PostgreSQL, MySQL, MariaDB, SQLite or SQL Server)
+              v-list-item-title.body-2 Informações básicas do sistema operacional
+              v-list-item-subtitle.caption: em Plataforma (Linux, macOS ou Windows), núcleos de CPU e tipo de banco (PostgreSQL, MySQL, MariaDB, SQLite ou SQL Server)
           v-list-item
             v-list-item-avatar: v-icon mdi-information-outline
             v-list-item-content
-              v-list-item-title.body-2 Crash debug data
-              v-list-item-subtitle.caption: em Stack trace of the error
+              v-list-item-title.body-2 Dados de depuração de falhas
+              v-list-item-subtitle.caption: em Rastreamento de pilha (stack trace) do erro
           v-list-item
             v-list-item-avatar: v-icon mdi-information-outline
             v-list-item-content
-              v-list-item-title.body-2 Setup analytics
-              v-list-item-subtitle.caption: em Installation checkpoint reached
-        .body-2 Note that crash debug data is stored for a maximum of 30 days while analytics are stored for a maximum of 16 months, after which it is permanently deleted.
+              v-list-item-title.body-2 Métricas de instalação
+              v-list-item-subtitle.caption: em Etapa de instalação alcançada
+        .body-2 Os dados de falhas são mantidos por no máximo 30 dias e os de instalação por 16 meses, sendo excluídos permanentemente após esse período.
         v-divider.my-4
-        .subtitle-2 What is it used for?
-        .body-2.mt-3 Telemetry is used by developers to improve Wiki.js, mostly for the following reasons:
+        .subtitle-2 Para que é usada?
+        .body-2.mt-3 A telemetria ajuda os desenvolvedores do Wiki.js principalmente a:
         v-list(dense)
           v-list-item
             v-list-item-avatar: v-icon mdi-chevron-right
-            v-list-item-content: v-list-item-title: .body-2 Identify critical bugs more easily and fix them in a timely manner.
+            v-list-item-content: v-list-item-title: .body-2 Identificar falhas críticas rapidamente e corrigi-las em tempo hábil.
           v-list-item
             v-list-item-avatar: v-icon mdi-chevron-right
-            v-list-item-content: v-list-item-title: .body-2 Understand the upgrade rate of current installations.
+            v-list-item-content: v-list-item-title: .body-2 Compreender a taxa de atualização das instalações atuais.
           v-list-item
             v-list-item-avatar: v-icon mdi-chevron-right
-            v-list-item-content: v-list-item-title: .body-2  Optimize performance and testing scenarios based on most popular environments.
-        .body-2 Only authorized developers have access to the data. It is not shared to any 3rd party nor is it used for any other application than improving Wiki.js.
+            v-list-item-content: v-list-item-title: .body-2 Otimizar o desempenho e cenários de teste nos ambientes mais comuns.
+        .body-2 Apenas desenvolvedores autorizados têm acesso. Os dados não são compartilhados com terceiros.
         v-divider.my-4
-        .subtitle-2 Settings
+        .subtitle-2 Configurações
         .mt-3
           v-switch.mt-0(
             v-model='telemetry',
-            label='Enable Telemetry',
+            label='Ativar Telemetria',
             color='primary',
-            hint='Allow Wiki.js to transmit telemetry data.',
+            hint='Permitir que o Wiki.js envie dados anônimos de telemetria.',
             persistent-hint
           )
         v-divider.my-4
-        .subtitle-2.mt-3.grey--text.text--darken-1 Client ID
+        .subtitle-2.mt-3.grey--text.text--darken-1 ID do Cliente
         .body-2.mt-2 {{clientId}}
       v-card-chin
         v-btn.px-3(depressed, color='success', @click='updateTelemetry')
           v-icon(left) mdi-chevron-right
-          | Save Changes
+          | Salvar Alterações
         v-spacer
         v-btn.px-3(outlined, color='grey', @click='resetClientId')
           v-icon(left) mdi-autorenew
-          span Reset Client ID
+          span Redefinir ID do Cliente
 
 </template>
 
@@ -99,7 +99,7 @@ export default {
         const resp = _.get(respRaw, 'data.system.setTelemetry.responseResult', {})
         if (resp.succeeded) {
           this.$store.commit('showNotification', {
-            message: 'Telemetry updated successfully.',
+            message: 'Telemetria atualizada com sucesso.',
             style: 'success',
             icon: 'check'
           })
@@ -125,7 +125,7 @@ export default {
         if (resp.succeeded) {
           this.$apollo.queries.telemetry.refetch()
           this.$store.commit('showNotification', {
-            message: 'Telemetry Client ID reset successfully.',
+            message: 'ID do cliente de telemetria redefinido com sucesso.',
             style: 'success',
             icon: 'check'
           })

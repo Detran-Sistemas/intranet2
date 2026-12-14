@@ -31,11 +31,11 @@ export default {
     },
     title: {
       type: String,
-      default: 'Working...'
+      default: 'Processando...'
     },
     subtitle: {
       type: String,
-      default: 'Please wait'
+      default: 'Aguarde um momento'
     },
     mode: {
       type: String,

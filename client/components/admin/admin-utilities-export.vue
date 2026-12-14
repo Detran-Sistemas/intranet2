@@ -5,9 +5,9 @@
     v-card-text
       .text-center
         img.animated.fadeInUp.wait-p1s(src='/_assets/svg/icon-big-parcel.svg')
-        .body-2 Export to tarball / file system
+        .body-2 Exportar para arquivo compacto (.tar) / sistema de arquivos
       v-divider.my-4
-      .body-2 What do you want to export?
+      .body-2 O que você deseja exportar?
       v-checkbox(
         v-for='choice of entityChoices'
         :key='choice.key'
@@ -23,20 +23,20 @@
             .text-caption {{choice.hint}}
       v-text-field.mt-7(
         outlined
-        label='Target Folder Path'
-        hint='Either an absolute path or relative to the Wiki.js installation folder, where exported content will be saved to. Note that the folder MUST be empty!'
+        label='Caminho da Pasta de Destino'
+        hint='Caminho absoluto ou relativo à pasta de instalação, onde o conteúdo exportado será salvo. A pasta DEVE estar vazia!'
         persistent-hint
         v-model='filePath'
       )
 
       v-alert.mt-3(color='deep-orange', outlined, icon='mdi-alert', prominent)
-        .body-2 Depending on your selection, the archive could contain sensitive data such as site configuration keys and hashed user passwords. Ensure the exported archive is treated accordingly.
-        .body-2 For example, you may want to encrypt the archive if stored for backup purposes.
+        .body-2 Dependendo da sua seleção, o arquivo pode conter dados sensíveis como chaves de configuração e hashes de senhas. Garanta o armazenamento seguro do arquivo exportado.
+        .body-2 Recomenda-se criptografar o arquivo caso seja guardado como backup.
 
     v-card-chin
       v-btn.px-3(depressed, color='deep-orange darken-2', :disabled='entities.length < 1', @click='startExport').ml-0
         v-icon(left, color='white') mdi-database-export
-        span.white--text Start Export
+        span.white--text Iniciar Exportação
     v-dialog(
       v-model='isLoading'
       persistent
@@ -50,8 +50,8 @@
             color='#FFF'
             style='margin: 0 auto;'
           )
-          .mt-5.body-1.white--text Exporting...
-          .caption Please wait, this may take a while
+          .mt-5.body-1.white--text Exportando...
+          .caption Aguarde, esta operação pode levar alguns instantes
           v-progress-linear.mt-5(
             color='white'
             :value='progress'
@@ -67,14 +67,14 @@
       v-card(color='green darken-2', dark)
         v-card-text.pa-10.text-center
           v-icon(size='60') mdi-check-circle-outline
-          .my-5.body-1.white--text Export completed
+          .my-5.body-1.white--text Exportação concluída
         v-card-actions.green.darken-1
           v-spacer
           v-btn.px-5(
             color='white'
             outlined
             @click='isSuccess = false'
-          ) Close
+          ) Fechar
           v-spacer
     v-dialog(
       v-model='isFailed'
@@ -84,13 +84,13 @@
       v-card(color='red darken-2', dark)
         v-toolbar(color='red darken-2', dense)
           v-icon mdi-alert
-          .body-2.pl-3 Export failed
+          .body-2.pl-3 Falha na exportação
           v-spacer
           v-btn.px-5(
             color='white'
             text
             @click='isFailed = false'
-            ) Close
+            ) Fechar
         v-card-text.pa-5.red.darken-4.white--text
           span {{errorMessage}}
 </template>
@@ -121,43 +121,43 @@ export default {
       return [
         {
           key: 'assets',
-          label: 'Assets',
-          hint: 'Media files such as images, documents, etc.'
+          label: 'Arquivos e Imagens',
+          hint: 'Arquivos de mídia como imagens, documentos, etc.'
         },
         {
           key: 'comments',
-          label: 'Comments',
-          hint: 'Comments made using the default comment module only.'
+          label: 'Comentários',
+          hint: 'Comentários feitos pelo módulo padrão de comentários.'
         },
         {
           key: 'navigation',
-          label: 'Navigation',
-          hint: 'Sidebar links when using Static or Custom Navigation.'
+          label: 'Navegação',
+          hint: 'Links da barra lateral na navegação Estática ou Personalizada.'
         },
         {
           key: 'pages',
-          label: 'Pages',
-          hint: 'Page content, tags and related metadata.'
+          label: 'Páginas',
+          hint: 'Conteúdo das páginas, tags e metadados relacionados.'
         },
         {
           key: 'history',
-          label: 'Pages History',
-          hint: 'All previous versions of pages and their related metadata.'
+          label: 'Histórico das Páginas',
+          hint: 'Todas as versões anteriores das páginas e seus metadados.'
         },
         {
           key: 'settings',
-          label: 'Settings',
-          hint: 'Site configuration and modules settings.'
+          label: 'Configurações',
+          hint: 'Configurações gerais do portal e dos módulos.'
         },
         {
           key: 'groups',
-          label: 'User Groups',
-          hint: 'Group permissions and page rules.'
+          label: 'Grupos de Usuários',
+          hint: 'Permissões de grupos e regras de página.'
         },
         {
           key: 'users',
-          label: 'Users',
-          hint: 'Users metadata and their group memberships.'
+          label: 'Usuários',
+          hint: 'Metadados dos usuários e vínculos com grupos.'
         }
       ]
     }
@@ -182,11 +182,11 @@ export default {
         })
         const respStatusObj = _get(respStatus, 'data.system.exportStatus', {})
         if (!respStatusObj) {
-          throw new Error('An unexpected error occured.')
+          throw new Error('Ocorreu um erro inesperado.')
         } else {
           switch (respStatusObj.status) {
             case 'error': {
-              throw new Error(respStatusObj.message || 'An unexpected error occured.')
+              throw new Error(respStatusObj.message || 'Ocorreu um erro inesperado.')
             }
             case 'running': {
               this.progress = respStatusObj.progress || 0
@@ -203,7 +203,7 @@ export default {
               break
             }
             default: {
-              throw new Error('Invalid export status.')
+              throw new Error('Status de exportação inválido.')
             }
           }
         }
@@ -249,7 +249,7 @@ export default {
 
           const respExportObj = _get(respExport, 'data.system.export', {})
           if (!_get(respExportObj, 'responseResult.succeeded', false)) {
-            this.errorMessage = _get(respExportObj, 'responseResult.message', 'An unexpected error occurred')
+            this.errorMessage = _get(respExportObj, 'responseResult.message', 'Ocorreu um erro inesperado')
             this.isLoading = false
             this.isFailed = true
             return

@@ -10,6 +10,8 @@ const randomBytesAsync = require('util').promisify(crypto.randomBytes)
 
 const commonHelper = require('../helpers/common')
 const securityHelper = require('../helpers/security')
+const { canViewAuthors } = require('../detran/author-visibility')
+const { canPublishAnnouncements } = require('../detran/announcements/service')
 
 /* global WIKI */
 
@@ -219,6 +221,9 @@ module.exports = {
    * @param {String|Boolean} path
    */
   checkAccess(user, permissions = [], page = false) {
+    if (!user) {
+      return false
+    }
     const userPermissions = user.permissions ? user.permissions : user.getGlobalPermissions()
 
     // System Admin
@@ -539,9 +544,40 @@ module.exports = {
   },
 
   /**
+   * Evaluate draft / workflow permission honoring Wiki.js pageRules and DENY rules
+   */
+  _checkDraftPermission (user, perm, page) {
+    if (!user || !user.id || Number(user.id) <= 0 || Number(user.id) === 2) {
+      return false
+    }
+    const checkAccessFn = (typeof WIKI !== 'undefined' && WIKI.auth && typeof WIKI.auth.checkAccess === 'function') ?
+      WIKI.auth.checkAccess.bind(WIKI.auth) :
+      this.checkAccess.bind(this)
+    const hasGlobalPermsSource = Array.isArray(user.permissions) || typeof user.getGlobalPermissions === 'function'
+    if (hasGlobalPermsSource) {
+      const userPermissions = Array.isArray(user.permissions) ? user.permissions : user.getGlobalPermissions()
+      if (_.includes(userPermissions, 'manage:system')) {
+        return true
+      }
+      if (!_.includes(userPermissions, perm)) {
+        return false
+      }
+      if (!checkAccessFn(user, ['read:pages'], page)) {
+        return false
+      }
+      if (page) {
+        return Boolean(checkAccessFn(user, [perm, 'read:pages', 'write:pages', 'manage:pages'], page))
+      }
+      return true
+    }
+    return Boolean(checkAccessFn(user, [perm], page))
+  },
+
+  /**
    * Get all user permissions for a specific page
    */
   getEffectivePermissions (req, page) {
+    const user = req && req.user
     return {
       comments: {
         read: WIKI.config.features.featurePageComments ? WIKI.auth.checkAccess(req.user, ['read:comments'], page) : false,
@@ -561,6 +597,17 @@ module.exports = {
         delete: WIKI.auth.checkAccess(req.user, ['delete:pages'], page),
         script: WIKI.auth.checkAccess(req.user, ['write:scripts'], page),
         style: WIKI.auth.checkAccess(req.user, ['write:styles'], page)
+      },
+      drafts: {
+        write: this._checkDraftPermission(user, 'write:drafts', page),
+        review: this._checkDraftPermission(user, 'review:pages', page),
+        approve: this._checkDraftPermission(user, 'approve:pages', page)
+      },
+      authors: {
+        view: canViewAuthors(user, page, (typeof WIKI !== 'undefined' && WIKI.auth) || this)
+      },
+      announcements: {
+        publish: canPublishAnnouncements(user)
       },
       system: {
         manage: WIKI.auth.checkAccess(req.user, ['manage:system'], page)

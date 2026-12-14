@@ -56,9 +56,9 @@
   )
     v-icon.add-block-end__icon(size='15') mdi-plus
     span
-      | Clique aqui para continuar escrevendo ou digite
+      | Clique aqui para continuar contribuindo ou digite
       kbd.add-block-end__kbd /
-      | para inserir um bloco (aviso, título, lista)...
+      | para adicionar um bloco (dica, aviso, título, lista)...
 
   //- Feedback Não-Intrusivo Pós-Colagem (Toast com Desfazer / Colar sem formatação)
   .smart-paste-toast(v-if='smartPasteToast.visible')
@@ -180,6 +180,42 @@ export default {
       this.historyStack = [JSON.parse(JSON.stringify(this.blocks))]
       this.historyIndex = 0
     },
+    focusFirstBlock (options = {}) {
+      this.$nextTick(() => {
+        const item = this.getBlockComponentByIndex(0)
+        if (item && typeof item.focus === 'function') {
+          item.focus(options)
+        }
+      })
+    },
+    applyTemplate (markdown = '') {
+      this.clearPendingSave()
+      const prevStack = Array.isArray(this.historyStack) ? [...this.historyStack] : []
+      const prevIndex = typeof this.historyIndex === 'number' ? this.historyIndex : -1
+      this.initBlocks(markdown || '')
+      if (prevStack.length > 0) {
+        const res = pushHistorySnapshot(prevStack, prevIndex, this.blocks)
+        this.historyStack = res.historyStack
+        this.historyIndex = res.historyIndex
+      }
+      const payload = buildEditorChangePayload(this.blocks)
+      this.lastEmittedMarkdown = payload.markdown
+      /* eslint-disable-next-line vue/custom-event-name-casing */
+      this.$emit('first-input', { source: 'template', hasContent: Boolean(String(payload.markdown || '').trim()) })
+      /* eslint-disable-next-line vue/custom-event-name-casing */
+      this.$emit('typing', { source: 'template', hasContent: Boolean(String(payload.markdown || '').trim()) })
+      this.$emit('change', payload)
+      this.$nextTick(() => {
+        if (Array.isArray(this.$refs.blockItems)) {
+          this.$refs.blockItems.forEach(item => {
+            if (item && typeof item.syncEditableDom === 'function') {
+              item.syncEditableDom(true)
+            }
+          })
+        }
+        this.focusFirstBlock({ caretAtEnd: true })
+      })
+    },
     getScrollContainer () {
       return this.$el && this.$el.closest ? this.$el.closest('.detran-content') : null
     },
@@ -202,6 +238,13 @@ export default {
       const scrollContainer = this.getScrollContainer()
       const savedTop = scrollContainer ? scrollContainer.scrollTop : null
       this.blocks = updateBlockAt(this.blocks, index, block)
+      const hasContent = this.blocks.some(b => b && (b.type !== 'paragraph' || String(b.text || '').length > 0))
+      if (hasContent) {
+        /* eslint-disable-next-line vue/custom-event-name-casing */
+        this.$emit('first-input', { index, block, hasContent })
+        /* eslint-disable-next-line vue/custom-event-name-casing */
+        this.$emit('typing', { index, block, hasContent })
+      }
       if (this.slashMenuVisible && index === this.slashBlockIndex) {
         const blockText = String((block && block.text) || '')
         const activeQuery = extractActiveSlashQuery(blockText)
@@ -434,6 +477,10 @@ export default {
         }
 
         this.recordHistory()
+        /* eslint-disable-next-line vue/custom-event-name-casing */
+        this.$emit('first-input', { source: 'smart-paste', hasContent: true })
+        /* eslint-disable-next-line vue/custom-event-name-casing */
+        this.$emit('typing', { source: 'smart-paste', hasContent: true })
         this.triggerChange()
 
         if (result.origin === 'image') {

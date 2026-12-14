@@ -1,6 +1,7 @@
 const {
   InvalidTransitionError,
   FourEyesViolationError,
+  ConcurrencyConflictError,
   PermissionDeniedError
 } = require('./errors')
 const conflictDetector = require('./conflict-detector')
@@ -155,7 +156,12 @@ class WorkflowStateMachine {
           (typeof WIKI !== 'undefined' && WIKI.auth && typeof WIKI.auth.checkAccess === 'function' && WIKI.auth.checkAccess(user, ['manage:system']))
         )
       )
-    const isAuthor = Boolean(user && user.id && draft.authorId && Number(user.id) === Number(draft.authorId))
+    const sameId = Boolean(user && user.id && draft.authorId && Number(user.id) === Number(draft.authorId))
+    const sameEmail = Boolean(
+      user && user.email && draft.authorEmail &&
+      String(user.email).trim().toLowerCase() === String(draft.authorEmail).trim().toLowerCase()
+    )
+    const isAuthor = sameId || sameEmail
     const currentState = draft.state || STATES.DRAFT
 
     // Rule: Author cannot mutate their own submitted draft while in review/approval without retracting first
@@ -240,11 +246,23 @@ class WorkflowStateMachine {
       patchData.reviewDueDate = policiesService.calculateReviewDueDate(new Date(), intervalDays)
     }
 
-    // 3. Update database if draft is an Objection Model instance
+    // 3. Update database if draft is an Objection Model instance with optimistic state check
     const trx = options.trx || undefined
     let updatedDraft = draft
     if (draft.$query && typeof draft.$query === 'function') {
-      await draft.$query(trx).patch(patchData)
+      if (draft.id && draft.constructor && typeof draft.constructor.query === 'function') {
+        const affectedRows = await draft.constructor.query(trx)
+          .where({ id: draft.id, state: fromState })
+          .patch(patchData)
+        if (Number(affectedRows) === 0) {
+          throw new ConcurrencyConflictError(
+            'Este rascunho teve seu estado alterado simultaneamente por outro usuário. Recarregue antes de tentar novamente.',
+            { draftId: draft.id, expectedState: fromState }
+          )
+        }
+      } else {
+        await draft.$query(trx).patch(patchData)
+      }
       updatedDraft = await draft.$query(trx)
       if (updatedDraft) {
         Object.assign(draft, updatedDraft)

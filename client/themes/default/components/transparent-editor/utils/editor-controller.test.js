@@ -34,9 +34,15 @@ import {
   undoHistory,
   redoHistory,
   clearOrDeleteBlockAt,
-  reorderBlocks
+  reorderBlocks,
+  QUICK_DOCUMENT_TEMPLATES,
+  hasDocumentCreatePermission,
+  buildOneClickNewDraftUrl,
+  normalizeTagInput,
+  addTagToList,
+  validateSubmissionFields
 } from './editor-controller'
-import { inlineMarkdownToHtml, inlineHtmlToMarkdown } from './markdown-blocks'
+import { parseMarkdown, serializeBlocks, inlineMarkdownToHtml, inlineHtmlToMarkdown } from './markdown-blocks'
 
 describe('transparent-editor/editor-controller', () => {
   it('exports categorized SLASH_MENU_ITEMS with shortcuts and DEFAULT_LINK_ITEMS constants', () => {
@@ -748,7 +754,7 @@ describe('transparent-editor/editor-controller', () => {
       expect(slashSrc).toContain('ArrowUp')
 
       const reviewSrc = fs.readFileSync(path.resolve(__dirname, '../../../../../components/workflow/review.vue'), 'utf8')
-      expect(reviewSrc).toContain('detran-autosave-pill')
+      expect(reviewSrc).toContain('detran-review-sync-pill')
       expect(reviewSrc).toContain('draftSaveStatus')
       expect(reviewSrc).toContain('lastSavedTime')
     })
@@ -819,6 +825,189 @@ describe('transparent-editor/editor-controller', () => {
         width: 600,
         height: 24
       })
+    })
+  })
+
+  describe('R1 & R2 helpers (1-click entry permissions, metadata hydration, tags, quick templates, validation)', () => {
+    it('evaluates 1-click document creation permissions and builds rascunhos/novo URL with ?edit=1', () => {
+      expect(hasDocumentCreatePermission(['write:drafts'])).toBe(true)
+      expect(hasDocumentCreatePermission(['write:pages'])).toBe(true)
+      expect(hasDocumentCreatePermission(['manage:pages'])).toBe(true)
+      expect(hasDocumentCreatePermission(['manage:system'])).toBe(true)
+      expect(hasDocumentCreatePermission(['read:pages', 'review:pages'])).toBe(false)
+      expect(hasDocumentCreatePermission([])).toBe(false)
+      expect(hasDocumentCreatePermission(null)).toBe(false)
+
+      expect(buildOneClickNewDraftUrl('pt-br', 1700000000000)).toBe('/pt-br/rascunhos/novo-1700000000000?edit=1')
+      expect(buildOneClickNewDraftUrl('', 123)).toBe('/pt-br/rascunhos/novo-123?edit=1')
+    })
+
+    it('hydrates draftTitle, draftDescription, and draftTags in loadTransparentPageSource and preserves empty title in saveTransparentDraft', async () => {
+      const apollo = {
+        query: jest.fn().mockResolvedValue({
+          data: {
+            workflow: {
+              draftByPath: {
+                id: 77,
+                title: 'Manual Editado',
+                description: 'Resumo do rascunho',
+                tags: ['cnh', { tag: 'vistoria' }],
+                content: '## Seção 1',
+                state: 'draft'
+              }
+            }
+          }
+        }),
+        mutate: jest.fn().mockResolvedValue({
+          data: {
+            workflow: {
+              saveDraft: {
+                responseResult: { succeeded: true },
+                draft: { id: 77, state: 'draft' }
+              }
+            }
+          }
+        })
+      }
+
+      const loaded = await loadTransparentPageSource({
+        apollo,
+        queryDraftAndPolicy: 'Q_DRAFT',
+        pageSingleQuery: 'Q_PAGE',
+        path: 'rascunhos/novo-1',
+        locale: 'pt-br',
+        pageId: 0
+      })
+
+      expect(loaded).toEqual({
+        markdown: '## Seção 1',
+        draftId: 77,
+        draftState: 'draft',
+        source: 'draft',
+        draftTitle: 'Manual Editado',
+        draftDescription: 'Resumo do rascunho',
+        draftTags: ['cnh', 'vistoria']
+      })
+
+      // Empty string title must NOT be coerced to 'Untitled' during autosave
+      await saveTransparentDraft({
+        apollo,
+        mutationSaveDraft: 'M_SAVE',
+        activeDraftId: null,
+        pageId: 0,
+        path: 'rascunhos/novo-1',
+        locale: 'pt-br',
+        title: '',
+        description: '',
+        markdown: 'Texto inicial',
+        tags: ['portaria']
+      })
+      expect(apollo.mutate.mock.calls[0][0].variables.title).toBe('')
+
+      // Undefined or null title still defaults to 'Untitled'
+      await saveTransparentDraft({
+        apollo,
+        mutationSaveDraft: 'M_SAVE',
+        title: null,
+        markdown: 'Texto'
+      })
+      expect(apollo.mutate.mock.calls[1][0].variables.title).toBe('Untitled')
+    })
+
+    it('normalizes and deduplicates inline #tags', () => {
+      expect(normalizeTagInput(' #Portaria ')).toBe('portaria')
+      expect(normalizeTagInput('##CNH,')).toBe('cnh')
+      expect(normalizeTagInput('   #   ')).toBe('')
+
+      let tags = addTagToList([], ' #Portaria ')
+      expect(tags).toEqual(['portaria'])
+      tags = addTagToList(tags, 'PORTARIA')
+      expect(tags).toEqual(['portaria'])
+      tags = addTagToList(tags, 'Atendimento,')
+      expect(tags).toEqual(['portaria', 'atendimento'])
+      tags = addTagToList(tags, '')
+      expect(tags).toEqual(['portaria', 'atendimento'])
+    })
+
+    it('provides 4 quick document templates whose markdown parses cleanly', () => {
+      expect(QUICK_DOCUMENT_TEMPLATES.map(t => t.id)).toEqual(['blank', 'pop', 'normativo', 'comunicado'])
+      QUICK_DOCUMENT_TEMPLATES.forEach(tpl => {
+        expect(typeof tpl.label).toBe('string')
+        expect(tpl.label.length).toBeGreaterThan(0)
+        expect(typeof tpl.icon).toBe('string')
+        if (tpl.id === 'blank') {
+          expect(tpl.markdown).toBe('')
+        } else {
+          const parsed = parseMarkdown(tpl.markdown)
+          expect(parsed.length).toBeGreaterThanOrEqual(3)
+          expect(serializeBlocks(parsed).trim().length).toBeGreaterThan(0)
+        }
+      })
+    })
+
+    it('validates title and content before submission', () => {
+      expect(validateSubmissionFields({ title: '', markdown: '' })).toEqual({
+        valid: false,
+        missingTitle: true,
+        missingContent: true,
+        message: 'Preencha o título e o conteúdo do documento antes de enviar para validação.'
+      })
+      expect(validateSubmissionFields({ title: '   ', markdown: 'Conteúdo válido' })).toEqual({
+        valid: false,
+        missingTitle: true,
+        missingContent: false,
+        message: 'Informe o título do documento antes de enviar para validação.'
+      })
+      expect(validateSubmissionFields({ title: 'Título válido', markdown: '   ' })).toEqual({
+        valid: false,
+        missingTitle: false,
+        missingContent: true,
+        message: 'Escreva o conteúdo do documento antes de enviar para validação.'
+      })
+      expect(validateSubmissionFields({ title: 'Portaria 01', markdown: 'Texto oficial' })).toEqual({
+        valid: true,
+        missingTitle: false,
+        missingContent: false,
+        message: ''
+      })
+    })
+
+    it('enforces R1/R2 contracts across page.vue, transparent-editor.vue, dashboard.vue, admin-pages.vue, and new-page.vue', () => {
+      const pageSrc = fs.readFileSync(path.resolve(__dirname, '../../../../detran/components/page.vue'), 'utf8')
+      expect(pageSrc).toContain('canWriteDrafts')
+      expect(pageSrc).toContain('canWritePages')
+      expect(pageSrc).toContain('canManagePages')
+      expect(pageSrc).toContain("v-if='canWritePages'")
+      expect(pageSrc).toContain("v-if='canManagePages'")
+      expect(pageSrc).toContain('buildOneClickNewDraftUrl')
+      expect(pageSrc).toContain("placeholder='Título do documento...'")
+      expect(pageSrc).toContain('detran-inline-desc-input')
+      expect(pageSrc).toContain('detran-tag--editable')
+      expect(pageSrc).toContain('detran-quick-templates')
+      expect(pageSrc).toContain('detran-sync-pill')
+      expect(pageSrc).toContain('openValidationModal')
+      expect(pageSrc).toContain('validateSubmissionFields')
+      expect(pageSrc).toContain('!(isTransparentEditActive && !pageId)')
+
+      const editorSrc = fs.readFileSync(path.resolve(__dirname, '../transparent-editor.vue'), 'utf8')
+      expect(editorSrc).toContain("this.$emit('first-input'")
+      expect(editorSrc).toContain("this.$emit('typing'")
+      expect(editorSrc).toContain('applyTemplate (')
+      expect(editorSrc).toContain('focusFirstBlock (')
+
+      const dashboardSrc = fs.readFileSync(path.resolve(__dirname, '../../../../../components/workflow/dashboard.vue'), 'utf8')
+      expect(dashboardSrc).toContain('canCreateDocument')
+      expect(dashboardSrc).toContain('createNewDocument')
+      expect(dashboardSrc).toContain('buildOneClickNewDraftUrl')
+      expect(dashboardSrc).not.toMatch(/v-btn[\s\S]{0,160}href='\/'/)
+
+      const adminPagesSrc = fs.readFileSync(path.resolve(__dirname, '../../../../../components/admin/admin-pages.vue'), 'utf8')
+      expect(adminPagesSrc).toContain('canCreateDocument')
+      expect(adminPagesSrc).toContain('createNewDocument')
+      expect(adminPagesSrc).toContain('Novo Documento')
+
+      const newPageSrc = fs.readFileSync(path.resolve(__dirname, '../../../../../components/new-page.vue'), 'utf8')
+      expect(newPageSrc).toMatch(/return `\/\$\{this\.locale\}\/\$\{this\.cleanPath\}\?edit=1`/)
     })
   })
 })

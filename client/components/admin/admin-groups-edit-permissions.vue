@@ -9,7 +9,7 @@
             outlined
             :value='true'
             icon='mdi-lock-outline'
-            ) This is a system group. Some permissions cannot be modified.
+            ) Este é um grupo do sistema. Algumas permissões não podem ser modificadas.
         v-flex(xs12, md6, lg4, v-for='pmGroup in permissions', :key='pmGroup.category')
           v-card.md2(flat, :class='$vuetify.theme.dark ? "grey darken-3-d5" : "grey lighten-5"')
             .overline.px-5.pt-5.pb-3.grey--text.text--darken-2 {{pmGroup.category}}
@@ -64,106 +64,113 @@ export default {
               warning: false,
               restrictedForSystem: true,
               disabled: false
+            },
+            {
+              permission: 'publish:comunicados',
+              hint: 'Perfil dedicado para publicar, editar e arquivar comunicados (incluindo Máxima Urgência e recorrentes)',
+              warning: false,
+              restrictedForSystem: true,
+              disabled: false
             }
           ]
         },
         {
-          category: 'Content',
+          category: 'Conteúdo',
           items: [
             {
               permission: 'read:pages',
-              hint: 'Can view pages, as specified in the Page Rules',
+              hint: 'Pode visualizar páginas, conforme especificado nas Regras de Página',
               warning: false,
               restrictedForSystem: false,
               disabled: false
             },
             {
               permission: 'write:pages',
-              hint: 'Can create / edit pages, as specified in the Page Rules',
+              hint: 'Pode criar / editar páginas, conforme especificado nas Regras de Página',
               warning: false,
               restrictedForSystem: true,
               disabled: false
             },
             {
               permission: 'manage:pages',
-              hint: 'Can move existing pages as specified in the Page Rules',
+              hint: 'Pode mover páginas existentes, conforme especificado nas Regras de Página',
               warning: false,
               restrictedForSystem: true,
               disabled: false
             },
             {
               permission: 'delete:pages',
-              hint: 'Can delete existing pages, as specified in the Page Rules',
+              hint: 'Pode excluir páginas existentes, conforme especificado nas Regras de Página',
               warning: false,
               restrictedForSystem: true,
               disabled: false
             },
             {
               permission: 'write:styles',
-              hint: 'Can insert CSS styles in pages, as specified in the Page Rules',
+              hint: 'Pode inserir estilos CSS nas páginas, conforme especificado nas Regras de Página',
               warning: false,
               restrictedForSystem: true,
               disabled: false
             },
             {
               permission: 'write:scripts',
-              hint: 'Can insert JavaScript in pages, as specified in the Page Rules',
+              hint: 'Pode inserir JavaScript nas páginas, conforme especificado nas Regras de Página',
               warning: false,
               restrictedForSystem: true,
               disabled: false
             },
             {
               permission: 'read:source',
-              hint: 'Can view pages source, as specified in the Page Rules',
+              hint: 'Pode visualizar o código-fonte das páginas, conforme especificado nas Regras de Página',
               warning: false,
               restrictedForSystem: false,
               disabled: false
             },
             {
               permission: 'read:history',
-              hint: 'Can view pages history, as specified in the Page Rules',
+              hint: 'Pode visualizar o histórico das páginas, conforme especificado nas Regras de Página',
               warning: false,
               restrictedForSystem: false,
               disabled: false
             },
             {
               permission: 'read:assets',
-              hint: 'Can view / use assets (such as images and files), as specified in the Page Rules',
+              hint: 'Pode visualizar / usar arquivos e imagens, conforme especificado nas Regras de Página',
               warning: false,
               restrictedForSystem: false,
               disabled: false
             },
             {
               permission: 'write:assets',
-              hint: 'Can upload new assets (such as images and files), as specified in the Page Rules',
+              hint: 'Pode enviar novos arquivos e imagens, conforme especificado nas Regras de Página',
               warning: false,
               restrictedForSystem: true,
               disabled: false
             },
             {
               permission: 'manage:assets',
-              hint: 'Can edit and delete existing assets (such as images and files), as specified in the Page Rules',
+              hint: 'Pode editar e excluir arquivos e imagens existentes, conforme especificado nas Regras de Página',
               warning: false,
               restrictedForSystem: true,
               disabled: false
             },
             {
               permission: 'read:comments',
-              hint: 'Can view comments, as specified in the Page Rules',
+              hint: 'Pode visualizar comentários, conforme especificado nas Regras de Página',
               warning: false,
               restrictedForSystem: false,
               disabled: false
             },
             {
               permission: 'write:comments',
-              hint: 'Can post new comments, as specified in the Page Rules',
+              hint: 'Pode publicar novos comentários, conforme especificado nas Regras de Página',
               warning: false,
               restrictedForSystem: false,
               disabled: false
             },
             {
               permission: 'manage:comments',
-              hint: 'Can edit and delete existing comments, as specified in the Page Rules',
+              hint: 'Pode editar e excluir comentários existentes, conforme especificado nas Regras de Página',
               warning: false,
               restrictedForSystem: true,
               disabled: false
@@ -171,32 +178,32 @@ export default {
           ]
         },
         {
-          category: 'Users',
+          category: 'Usuários',
           items: [
             {
               permission: 'write:users',
-              hint: 'Can create or authorize new users, but not modify existing ones. Can only assign to non-administrative groups',
+              hint: 'Pode criar ou autorizar novos usuários, mas não modificar os existentes. Pode vincular apenas a grupos não administrativos',
               warning: false,
               restrictedForSystem: true,
               disabled: false
             },
             {
               permission: 'manage:users',
-              hint: 'Can create, authorize and modify ANY users. Can only assign to non-administrative groups',
+              hint: 'Pode criar, autorizar e modificar QUALQUER usuário. Pode vincular apenas a grupos não administrativos',
               warning: false,
               restrictedForSystem: true,
               disabled: false
             },
             {
               permission: 'write:groups',
-              hint: 'Can manage groups and set CONTENT permissions / page rules. Can only assign users to non-administrative groups',
+              hint: 'Pode gerenciar grupos e definir permissões de CONTEÚDO / regras de página. Pode vincular usuários apenas a grupos não administrativos',
               warning: false,
               restrictedForSystem: true,
               disabled: false
             },
             {
               permission: 'manage:groups',
-              hint: 'Can manage groups and set ANY permissions (but not manage:system) / page rules. Can assign users to ANY groups (except groups with the manage:system permission)',
+              hint: 'Pode gerenciar grupos e definir QUAISQUER permissões (exceto manage:system) / regras de página. Pode vincular usuários a QUAISQUER grupos (exceto grupos com permissão manage:system)',
               warning: true,
               restrictedForSystem: true,
               disabled: false
@@ -204,32 +211,32 @@ export default {
           ]
         },
         {
-          category: 'Administration',
+          category: 'Administração',
           items: [
             {
               permission: 'manage:navigation',
-              hint: 'Can manage the site navigation',
+              hint: 'Pode gerenciar a navegação do portal',
               warning: false,
               restrictedForSystem: true,
               disabled: false
             },
             {
               permission: 'manage:theme',
-              hint: 'Can manage and modify themes',
+              hint: 'Pode gerenciar e modificar temas',
               warning: false,
               restrictedForSystem: true,
               disabled: false
             },
             {
               permission: 'manage:api',
-              hint: 'Can generate and revoke API keys',
+              hint: 'Pode gerar e revogar chaves de API',
               warning: true,
               restrictedForSystem: true,
               disabled: false
             },
             {
               permission: 'manage:system',
-              hint: 'Can manage and access everything. Root administrator',
+              hint: 'Pode gerenciar e acessar tudo. Administrador raiz',
               warning: true,
               restrictedForSystem: true,
               disabled: true

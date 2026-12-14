@@ -694,6 +694,23 @@ export function filterNotificationTasks (tasks = [], notifTab = 0) {
   return tasks
 }
 
+function extractDraftMetadata (activeDraft) {
+  if (!activeDraft || typeof activeDraft !== 'object') return {}
+  const meta = {}
+  if (typeof activeDraft.title === 'string') {
+    meta.draftTitle = activeDraft.title
+  }
+  if (typeof activeDraft.description === 'string') {
+    meta.draftDescription = activeDraft.description
+  }
+  if (Array.isArray(activeDraft.tags)) {
+    meta.draftTags = activeDraft.tags
+      .map(t => (typeof t === 'string' ? t : (t && (t.tag || t.title)) || ''))
+      .filter(Boolean)
+  }
+  return meta
+}
+
 /**
  * Carrega o conteúdo Markdown para a Edição Transparente priorizando rascunho ativo.
  */
@@ -720,12 +737,15 @@ export async function loadTransparentPageSource ({
     draftRes.data.workflow &&
     draftRes.data.workflow.draftByPath
 
+  const draftMeta = extractDraftMetadata(activeDraft)
+
   if (activeDraft && activeDraft.content) {
     return {
       markdown: activeDraft.content,
       draftId: activeDraft.id,
       draftState: activeDraft.state || 'draft',
-      source: 'draft'
+      source: 'draft',
+      ...draftMeta
     }
   }
 
@@ -734,7 +754,8 @@ export async function loadTransparentPageSource ({
       markdown: (activeDraft && typeof activeDraft.content === 'string') ? activeDraft.content : '',
       draftId: activeDraft ? activeDraft.id : null,
       draftState: activeDraft ? (activeDraft.state || 'draft') : null,
-      source: activeDraft ? 'draft' : 'page'
+      source: activeDraft ? 'draft' : 'page',
+      ...draftMeta
     }
   }
 
@@ -754,7 +775,8 @@ export async function loadTransparentPageSource ({
     markdown: pageContent,
     draftId: activeDraft ? activeDraft.id : null,
     draftState: activeDraft ? (activeDraft.state || 'draft') : null,
-    source: 'page'
+    source: 'page',
+    ...draftMeta
   }
 }
 
@@ -777,6 +799,10 @@ export async function saveTransparentDraft ({
     throw new Error('Apollo client não disponível')
   }
 
+  const resolvedTitle = (title === undefined || title === null) ? 'Untitled' : String(title)
+  const resolvedDescription = (description === undefined || description === null) ? '' : String(description)
+  const resolvedMarkdown = (markdown === undefined || markdown === null) ? '' : String(markdown)
+
   const normalizedTags = Array.isArray(tags) ?
     tags.map(t => (typeof t === 'string' ? t : (t && (t.tag || t.title)) || '')).filter(Boolean) :
     []
@@ -788,9 +814,9 @@ export async function saveTransparentDraft ({
       pageId,
       path,
       locale,
-      title,
-      description,
-      content: markdown,
+      title: resolvedTitle,
+      description: resolvedDescription,
+      content: resolvedMarkdown,
       contentType: 'markdown',
       editorKey: 'markdown',
       tags: normalizedTags
@@ -1120,5 +1146,133 @@ export function computeSearchCollapseOnScroll ({
     lastScrollY: y,
     downDistance: nextDown,
     upDistance: nextUp
+  }
+}
+
+export const DOCUMENT_CREATE_PERMISSIONS = [
+  'write:drafts',
+  'write:pages',
+  'manage:pages',
+  'manage:system'
+]
+
+/**
+ * Verifica se a lista de permissões do usuário permite iniciar a criação de um novo documento.
+ */
+export function hasDocumentCreatePermission (permissions = []) {
+  if (!Array.isArray(permissions)) return false
+  return permissions.some(perm => DOCUMENT_CREATE_PERMISSIONS.includes(perm))
+}
+
+/**
+ * Constrói a URL direta (1-clique) para a folha de criação transparente.
+ */
+export function buildOneClickNewDraftUrl (locale = 'pt-br', timestamp = Date.now()) {
+  const cleanLocale = String(locale || 'pt-br').trim() || 'pt-br'
+  const cleanTs = Number.isFinite(Number(timestamp)) ? Number(timestamp) : Date.now()
+  return `/${cleanLocale}/rascunhos/novo-${cleanTs}?edit=1`
+}
+
+export const QUICK_DOCUMENT_TEMPLATES = [
+  {
+    id: 'blank',
+    label: 'Em branco',
+    icon: 'mdi-file-outline',
+    description: 'Folha limpa para redação livre',
+    markdown: ''
+  },
+  {
+    id: 'pop',
+    label: 'Procedimento (POP)',
+    icon: 'mdi-clipboard-list-outline',
+    description: 'Estrutura padrão de Procedimento Operacional Padrão',
+    markdown: [
+      '> Procedimento Operacional Padrão (POP) — Detran-MG. Preencha os campos abaixo conforme o setor responsável.\n{.is-info}',
+      '## Objetivo {#objetivo}',
+      'Descreva a finalidade deste procedimento e os resultados esperados.',
+      '## Responsáveis e Aplicação {#responsaveis}',
+      'Informe as unidades, perfis de atendimento e sistemas envolvidos.',
+      '## Passo a Passo Operacional {#passo-a-passo}',
+      '1. Etapa inicial de conferência\n2. Execução no sistema ou atendimento\n3. Registro e conclusão do protocolo',
+      '> Atenção: verifique os requisitos normativos vigentes antes de concluir o atendimento.\n{.is-warning}'
+    ].join('\n\n')
+  },
+  {
+    id: 'normativo',
+    label: 'Normativo / Portaria',
+    icon: 'mdi-gavel',
+    description: 'Estrutura para portarias, instruções e atos normativos',
+    markdown: [
+      '> Ato Normativo Institucional — Sujeito à revisão periódica de vigência conforme política de governança.\n{.is-success}',
+      '## Ementa {#ementa}',
+      'Dispõe sobre os critérios e procedimentos aplicáveis no âmbito do Detran-MG.',
+      '## Disposições Gerais {#disposicoes-gerais}',
+      'Art. 1º Estabelece as diretrizes gerais de cumprimento obrigatório pelas unidades.',
+      '## Vigência e Revogações {#vigencia}',
+      'Este normativo entra em vigor na data de sua publicação oficial na Intranet.'
+    ].join('\n\n')
+  },
+  {
+    id: 'comunicado',
+    label: 'Comunicado / Aviso',
+    icon: 'mdi-bullhorn-outline',
+    description: 'Aviso rápido e objetivo para os servidores',
+    markdown: [
+      '> Comunicado oficial aos servidores e colaboradores do Detran-MG.\n{.is-info}',
+      '## Assunto {#assunto}',
+      'Apresente a informação principal de forma direta e objetiva.',
+      '## Orientações {#orientacoes}',
+      '- Ponto de atenção ou ação necessária\n- Canal de suporte ou unidade responsável',
+      '## Prazos e Vigência {#prazos}',
+      'Informe a data limite, horário ou período de aplicação.'
+    ].join('\n\n')
+  }
+]
+
+/**
+ * Normaliza uma tag digitada removendo '#' inicial, espaços e vírgulas finais.
+ */
+export function normalizeTagInput (raw = '') {
+  return String(raw || '')
+    .trim()
+    .replace(/^#+/, '')
+    .replace(/,+$/, '')
+    .trim()
+    .toLowerCase()
+}
+
+/**
+ * Adiciona uma tag normalizada à lista evitando duplicatas (case-insensitive).
+ */
+export function addTagToList (list = [], raw = '') {
+  const current = Array.isArray(list) ? [...list] : []
+  const normalized = normalizeTagInput(raw)
+  if (!normalized) return current
+  const exists = current.some(t => String(t || '').trim().toLowerCase() === normalized)
+  if (exists) return current
+  current.push(normalized)
+  return current
+}
+
+/**
+ * Valida se título e conteúdo estão preenchidos antes da submissão para validação.
+ */
+export function validateSubmissionFields ({ title = '', markdown = '' } = {}) {
+  const missingTitle = !String(title || '').trim()
+  const missingContent = !String(markdown || '').trim()
+  const valid = !missingTitle && !missingContent
+  let message = ''
+  if (missingTitle && missingContent) {
+    message = 'Preencha o título e o conteúdo do documento antes de enviar para validação.'
+  } else if (missingTitle) {
+    message = 'Informe o título do documento antes de enviar para validação.'
+  } else if (missingContent) {
+    message = 'Escreva o conteúdo do documento antes de enviar para validação.'
+  }
+  return {
+    valid,
+    missingTitle,
+    missingContent,
+    message
   }
 }

@@ -11,29 +11,29 @@
           v-layout(row wrap)
             v-flex(xl6 lg8 xs12)
               v-alert.mb-4(outlined, color='error', icon='mdi-alert')
-                span New extensions cannot be installed at the moment. This feature is coming in a future release.
+                span Novas extensões não podem ser instaladas no momento. Este recurso estará disponível em uma versão futura.
               v-expansion-panels.admin-extensions-exp(hover, popout)
                 v-expansion-panel(v-for='ext of extensions', :key='`ext-` + ext.key')
                   v-expansion-panel-header(disable-icon-rotate)
                     span {{ext.title}}
                     template(v-slot:actions)
-                      v-chip(label, color='success', small, v-if='ext.isInstalled') Installed
-                      v-chip(label, color='warning', small, v-else) Not Installed
+                      v-chip(label, color='success', small, v-if='ext.isInstalled') Instalada
+                      v-chip(label, color='warning', small, v-else) Não Instalada
                   v-expansion-panel-content.pa-0
                     v-card(flat, :class='$vuetify.theme.dark ? `grey darken-3` : `grey lighten-5`', tile)
                       v-card-text
                         .body-2 {{ext.description}}
                         v-divider.my-4
                         .body-2
-                          strong.mr-2 This extension is
-                          v-chip.mr-2(v-if='ext.isCompatible', label, outlined, small, color='success') compatible
-                          v-chip.mr-2(v-else, label, small, color='error') not compatible
-                          strong with your host.
+                          strong.mr-2 Esta extensão é
+                          v-chip.mr-2(v-if='ext.isCompatible', label, outlined, small, color='success') compatível
+                          v-chip.mr-2(v-else, label, small, color='error') incompatível
+                          strong com o seu servidor.
                       v-card-chin
                         v-spacer
                         v-btn(disabled)
                           v-icon(left) mdi-plus
-                          span Install
+                          span Instalar
 </template>
 
 <script>

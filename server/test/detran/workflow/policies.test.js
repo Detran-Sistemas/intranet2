@@ -262,4 +262,95 @@ describe('Etapa 4.2: Painel de Configuração de Políticas do Workflow e Featur
       expect(setConfigAttempt.responseResult.succeeded).toBe(false)
     })
   })
+
+  describe('4. Normalização de Prefixos, Segment Boundaries e reviewIntervalDays: 0', () => {
+    it('normaliza prefixos em DetranWfPolicy.normalizePrefix e evita duplicação no setPolicy', async () => {
+      expect(DetranWfPolicy.normalizePrefix('  /Normativos//Sub/ ')).toBe('/normativos/sub')
+      expect(DetranWfPolicy.normalizePrefix('pops')).toBe('/pops')
+      expect(DetranWfPolicy.normalizePrefix('/')).toBe('/')
+
+      await policiesService.setPolicy({
+        pathPrefix: 'Normativos/',
+        approvalLevels: 2,
+        reviewIntervalDays: 180
+      })
+
+      const updated = await policiesService.setPolicy({
+        pathPrefix: ' /normativos ',
+        approvalLevels: 1,
+        reviewIntervalDays: 0
+      })
+
+      expect(updated.pathPrefix).toBe('/normativos')
+      expect(updated.reviewIntervalDays).toBe(0)
+
+      const all = await policiesService.listPolicies()
+      expect(all).toHaveLength(1)
+    })
+
+    it('ordena políticas por comprimento decrescente e respeita fronteira de segmento (/norma vs /normativos)', async () => {
+      await policiesService.setPolicy({
+        pathPrefix: '/z',
+        approvalLevels: 1,
+        reviewIntervalDays: 30
+      })
+      await policiesService.setPolicy({
+        pathPrefix: '/norma',
+        approvalLevels: 2,
+        reviewIntervalDays: 60
+      })
+      await policiesService.setPolicy({
+        pathPrefix: '/normativos/comunicados',
+        approvalLevels: 2,
+        reviewIntervalDays: 90
+      })
+
+      // /norma NÃO deve casar com /normativos/portaria
+      const nonMatch = await DetranWfPolicy.getMatchingPolicy('/normativos/portaria')
+      expect(nonMatch).toBeNull()
+
+      // /norma DEVE casar com /norma e /norma/doc
+      const exactMatch = await DetranWfPolicy.getMatchingPolicy('/norma')
+      expect(exactMatch.pathPrefix).toBe('/norma')
+      const childMatch = await DetranWfPolicy.getMatchingPolicy('norma/doc')
+      expect(childMatch.pathPrefix).toBe('/norma')
+
+      // Prefixo mais longo (/normativos/comunicados) vence mesmo contra prefixo lexicograficamente maior (/z)
+      const longestMatch = await DetranWfPolicy.getMatchingPolicy('/normativos/comunicados/aviso')
+      expect(longestMatch.pathPrefix).toBe('/normativos/comunicados')
+      expect(longestMatch.reviewIntervalDays).toBe(90)
+    })
+
+    it('preserva reviewIntervalDays: 0 no $beforeInsert e no resolvePolicy', async () => {
+      const inserted = await DetranWfPolicy.query().insert({
+        pathPrefix: '/sem-expiracao',
+        approvalLevels: 1,
+        reviewIntervalDays: 0
+      })
+      expect(inserted.reviewIntervalDays).toBe(0)
+
+      const resolved = await policiesService.resolvePolicy('sem-expiracao/manual')
+      expect(resolved.reviewIntervalDays).toBe(0)
+    })
+
+    it('resolvePolicy("") honra política configurada para "/" no banco e setPolicy com reviewIntervalDays: "" assume 365', async () => {
+      const rootPolicy = await policiesService.setPolicy({
+        pathPrefix: '/',
+        approvalLevels: 2,
+        reviewIntervalDays: ''
+      })
+      expect(rootPolicy.pathPrefix).toBe('/')
+      expect(rootPolicy.approvalLevels).toBe(2)
+      expect(rootPolicy.reviewIntervalDays).toBe(365)
+
+      const resolvedEmpty = await policiesService.resolvePolicy('')
+      expect(resolvedEmpty.pathPrefix).toBe('/')
+      expect(resolvedEmpty.approvalLevels).toBe(2)
+      expect(resolvedEmpty.reviewIntervalDays).toBe(365)
+
+      const resolvedBlank = await policiesService.resolvePolicy('   ')
+      expect(resolvedBlank.approvalLevels).toBe(2)
+      expect(resolvedBlank.reviewIntervalDays).toBe(365)
+    })
+  })
 })

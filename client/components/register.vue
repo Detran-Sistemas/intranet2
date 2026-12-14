@@ -120,8 +120,8 @@ export default {
       isLoading: false,
       isShown: false,
       loaderColor: 'grey darken-4',
-      loaderTitle: 'Working...',
-      loaderSubtitle: 'Please wait',
+      loaderTitle: 'Processando...',
+      loaderSubtitle: 'Aguarde um momento',
       loaderMode: 'icon',
       loaderIcon: 'checkmark'
     }

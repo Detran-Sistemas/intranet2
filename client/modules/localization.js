@@ -22,7 +22,8 @@ export default {
           ],
           backendOptions: [
             {
-              expirationTime: 1000 * 60 * 60 * 24 // 24h
+              expirationTime: 1000 * 60 * 60 * 24, // 24h
+              defaultVersion: 'ptbr-20261214'
             },
             {
               loadPath: '{{lng}}/{{ns}}',

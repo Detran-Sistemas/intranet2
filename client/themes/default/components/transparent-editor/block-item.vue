@@ -584,6 +584,13 @@ export default {
     },
     renderRawMermaidIfNeeded () {
       if (this.block.type !== 'raw') return
+      try {
+        mermaid.initialize({
+          startOnLoad: false,
+          theme: 'default',
+          securityLevel: 'loose'
+        })
+      } catch (e) {}
       if (this.rawKind === 'mermaid' && this.$refs.mermaidContainer) {
         const elm = this.$refs.mermaidContainer
         const code = (this.rawCodeData && this.rawCodeData.code ? this.rawCodeData.code : '').trim()
@@ -593,11 +600,20 @@ export default {
             mermaid.parse(code)
           }
           const diagramId = `block-mermaid-${this.index}-${Date.now()}`
-          mermaid.render(diagramId, code, (svgCode) => {
-            elm.innerHTML = svgCode
+          let callbackFired = false
+          const syncSvg = mermaid.render(diagramId, code, (svgCode) => {
+            if (svgCode) {
+              callbackFired = true
+              elm.innerHTML = svgCode
+              elm.dataset.mermaidCode = code
+              this.mermaidError = ''
+            }
+          })
+          if (!callbackFired && typeof syncSvg === 'string' && syncSvg.includes('<svg')) {
+            elm.innerHTML = syncSvg
             elm.dataset.mermaidCode = code
             this.mermaidError = ''
-          })
+          }
         } catch (err) {
           this.mermaidError = 'Sintaxe incompleta...'
         }
@@ -613,10 +629,18 @@ export default {
         if (!code) return
         try {
           const diagramId = `block-mermaid-${this.index}-${Date.now()}-${idx}`
-          mermaid.render(diagramId, code, (svgCode) => {
-            elm.innerHTML = svgCode
-            elm.dataset.mermaidRendered = 'true'
+          let callbackFired = false
+          const syncSvg = mermaid.render(diagramId, code, (svgCode) => {
+            if (svgCode) {
+              callbackFired = true
+              elm.innerHTML = svgCode
+              elm.dataset.mermaidRendered = 'true'
+            }
           })
+          if (!callbackFired && typeof syncSvg === 'string' && syncSvg.includes('<svg')) {
+            elm.innerHTML = syncSvg
+            elm.dataset.mermaidRendered = 'true'
+          }
         } catch (err) {}
       })
     },

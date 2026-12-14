@@ -12,7 +12,7 @@
         .detran-feedback-header
           a.detran-feedback-brand(href='/' title='Ir para a página inicial da Intranet')
             img.detran-feedback-brand__img(src='/_assets/img/detran-logo-white.png' alt='Detran-MG')
-            span.detran-feedback-brand__badge Intranet Corporativa
+            span.detran-feedback-brand__badge Nossa Intranet Corporativa
 
         //- Card Central Glassmorphism
         .detran-feedback-card
@@ -28,9 +28,9 @@
               v-icon(size='40' color='#288b4a') mdi-file-search-outline
 
           //- Título e Mensagem Human-Centric
-          h1.detran-feedback-card__title Página Não Encontrada
+          h1.detran-feedback-card__title Ops! Não encontramos esta página por aqui
           p.detran-feedback-card__subtitle
-            | O endereço que você tentou acessar não foi localizado. Ele pode ter sido movido, renomeado ou estar temporariamente indisponível.
+            | O conteúdo que você procurou pode ter sido movido ou atualizado por outra equipe. Use a busca abaixo para encontrar rapidamente o que precisa na nossa intranet.
 
           //- Diagnóstico da Rota Solicitada
           .detran-feedback-path(v-if='displayPath')

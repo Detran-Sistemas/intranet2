@@ -185,7 +185,7 @@
                 outlined
                 single-line
                 color='teal'
-                placeholder='None'
+                placeholder='Nenhum'
               )
 
     //- RENAME DIALOG
@@ -262,11 +262,11 @@ export default {
       pagination: 1,
       remoteImageUrl: '',
       imageAlignments: [
-        { text: 'None', value: '' },
-        { text: 'Left', value: 'left' },
-        { text: 'Centered', value: 'center' },
-        { text: 'Right', value: 'right' },
-        { text: 'Absolute Top Right', value: 'abstopright' }
+        { text: 'Nenhum', value: '' },
+        { text: 'Esquerda', value: 'left' },
+        { text: 'Centralizado', value: 'center' },
+        { text: 'Direita', value: 'right' },
+        { text: 'Topo Direito Absoluto', value: 'abstopright' }
       ],
       imageAlignment: '',
       loading: false,

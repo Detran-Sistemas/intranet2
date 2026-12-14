@@ -61,9 +61,9 @@
                     outlined
                     prepend-icon='mdi-border-vertical'
                     v-model='config.tocPosition'
-                    label='Table of Contents Position'
+                    label='Posição do Índice (TOC)'
                     persistent-hint
-                    hint='Select whether the table of contents is shown on the left, right or not at all.'
+                    hint='Selecione se o índice do documento será exibido à esquerda, à direita ou oculto.'
                     )
             v-flex(lg6 xs12)
               //- v-card.animated.fadeInUp.wait-p2s
@@ -140,11 +140,11 @@ export default {
     return {
       loading: false,
       themes: [
-        { text: 'Default', author: 'requarks.io', value: 'default', isInstalled: true, installDate: '', updatedAt: '' },
+        { text: 'Padrão (Wiki.js)', author: 'requarks.io', value: 'default', isInstalled: true, installDate: '', updatedAt: '' },
         { text: 'Detran-MG', author: 'Detran-MG', value: 'detran', isInstalled: true, installDate: '', updatedAt: '' }
       ],
       iconsets: [
-        { text: 'Material Design Icons (default)', value: 'mdi' },
+        { text: 'Material Design Icons (padrão)', value: 'mdi' },
         { text: 'Font Awesome 5', value: 'fa' },
         { text: 'Font Awesome 4', value: 'fa4' }
       ],
@@ -185,9 +185,9 @@ export default {
     },
     tocPositions () {
       return [
-        { text: 'Left (default)', value: 'left' },
-        { text: 'Right', value: 'right' },
-        { text: 'Hidden', value: 'off' }
+        { text: 'Esquerda (padrão)', value: 'left' },
+        { text: 'Direita', value: 'right' },
+        { text: 'Oculto', value: 'off' }
       ]
     }
   },
@@ -224,7 +224,7 @@ export default {
         if (resp.succeeded) {
           this.darkModeInitial = this.darkMode
           this.$store.commit('showNotification', {
-            message: 'Theme settings updated successfully.',
+            message: 'Configurações de tema atualizadas com sucesso.',
             style: 'success',
             icon: 'check'
           })

@@ -13,7 +13,10 @@ const {
 const {
   loadTransparentPageSource,
   saveTransparentDraft,
-  computeSearchCollapseOnScroll
+  computeSearchCollapseOnScroll,
+  validateSubmissionFields,
+  addTagToList,
+  QUICK_DOCUMENT_TEMPLATES
 } = require('../../../../client/themes/default/components/transparent-editor/utils/editor-controller')
 
 jest.setTimeout(15000)
@@ -648,5 +651,103 @@ describe('Detran Intranet - Edição Transparente & Workflow Integration', () =>
       })
     }
     expect(state.isCollapsed).toBe(false)
+  })
+
+  test('13. R1/R2 Folha em branco (write:drafts): salva metadados inline (título vazio ou editado, descrição, tags) e valida título + conteúdo na submissão', async () => {
+    const draftOnlyAuthor = {
+      id: 399,
+      name: 'Servidor Rascunho',
+      email: 'servidor.rascunho@detran.mg.gov.br',
+      permissions: ['read:pages', 'write:drafts']
+    }
+
+    // 1. Autosave inicial com título vazio ("" preservado) e descrição/tags preenchidas
+    const initialSave = await resolvers.DetranWorkflowMutation.saveDraft(
+      {},
+      {
+        pageId: 0,
+        path: 'rascunhos/novo-1700000000000',
+        locale: 'pt-br',
+        title: '',
+        description: 'Descrição inicial do rascunho',
+        content: '',
+        contentType: 'markdown',
+        editorKey: 'markdown',
+        tags: addTagToList(['atendimento'], '#CNH')
+      },
+      { req: { user: draftOnlyAuthor } }
+    )
+    expect(initialSave.responseResult.succeeded).toBe(true)
+    expect(initialSave.draft.title).toBe('')
+    expect(initialSave.draft.description).toBe('Descrição inicial do rascunho')
+    expect(initialSave.draft.tags).toEqual(['atendimento', 'cnh'])
+
+    // 2. Hidratação via loadTransparentPageSource retorna draftTitle, draftDescription e draftTags
+    const loaded = await loadTransparentPageSource({
+      apollo: {
+        query: async () => ({
+          data: {
+            workflow: {
+              draftByPath: await resolvers.DetranWorkflowQuery.draftByPath(
+                {},
+                { path: 'rascunhos/novo-1700000000000', locale: 'pt-br' },
+                { req: { user: draftOnlyAuthor } }
+              )
+            }
+          }
+        })
+      },
+      queryDraftAndPolicy: {},
+      pageSingleQuery: {},
+      path: 'rascunhos/novo-1700000000000',
+      locale: 'pt-br',
+      pageId: 0
+    })
+    expect(loaded.draftId).toBe(initialSave.draft.id)
+    expect(loaded.draftTitle).toBe('')
+    expect(loaded.draftDescription).toBe('Descrição inicial do rascunho')
+    expect(loaded.draftTags).toEqual(['atendimento', 'cnh'])
+
+    // 3. Submissão com título/conteúdo vazios é bloqueada tanto na validação frontend quanto no backend
+    expect(validateSubmissionFields({ title: '', markdown: '' }).valid).toBe(false)
+    const blockedSubmit = await resolvers.DetranWorkflowMutation.submit(
+      {},
+      { id: initialSave.draft.id, comment: 'Tentativa sem título' },
+      { req: { user: draftOnlyAuthor } }
+    )
+    expect(blockedSubmit.responseResult.succeeded).toBe(false)
+
+    // 4. Seleciona template POP, preenche título e submete com sucesso
+    const popTemplate = QUICK_DOCUMENT_TEMPLATES.find(t => t.id === 'pop')
+    expect(popTemplate).toBeDefined()
+    expect(validateSubmissionFields({ title: 'POP Renovação CNH', markdown: popTemplate.markdown }).valid).toBe(true)
+
+    const updatedSave = await resolvers.DetranWorkflowMutation.saveDraft(
+      {},
+      {
+        id: initialSave.draft.id,
+        pageId: 0,
+        path: 'rascunhos/novo-1700000000000',
+        locale: 'pt-br',
+        title: 'POP Renovação CNH',
+        description: 'Procedimento atualizado de renovação',
+        content: popTemplate.markdown,
+        contentType: 'markdown',
+        editorKey: 'markdown',
+        tags: ['atendimento', 'cnh', 'pop']
+      },
+      { req: { user: draftOnlyAuthor } }
+    )
+    expect(updatedSave.responseResult.succeeded).toBe(true)
+    expect(updatedSave.draft.title).toBe('POP Renovação CNH')
+    expect(updatedSave.draft.tags).toEqual(['atendimento', 'cnh', 'pop'])
+
+    const submitted = await resolvers.DetranWorkflowMutation.submit(
+      {},
+      { id: initialSave.draft.id, comment: 'POP pronto para revisão' },
+      { req: { user: draftOnlyAuthor } }
+    )
+    expect(submitted.responseResult.succeeded).toBe(true)
+    expect(submitted.draft.state).toBe('in_review')
   })
 })

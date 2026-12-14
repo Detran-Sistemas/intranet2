@@ -16,47 +16,47 @@
             v-flex(lg6 xs12)
               v-card.animated.fadeInUp
                 v-toolbar(color='red darken-2', dark, dense, flat)
-                  v-toolbar-title.subtitle-1 Security
+                  v-toolbar-title.subtitle-1 Segurança
                 v-card-info(color='red')
-                  span Make sure to understand the implications before turning on / off a security feature.
+                  span Certifique-se de compreender as implicações antes de ativar ou desativar um recurso de segurança.
                 v-card-text
                   v-switch(
                     inset
-                    label='Block Open Redirect'
+                    label='Bloquear Redirecionamento Aberto (Open Redirect)'
                     color='red darken-2'
                     v-model='config.securityOpenRedirect'
                     persistent-hint
-                    hint='Prevents user controlled URLs from directing to websites outside of your wiki. This provides Open Redirect protection.'
+                    hint='Impede que URLs controladas pelo usuário redirecionem para sites externos à intranet. Oferece proteção contra Open Redirect.'
                     )
 
                   v-divider.mt-3
                   v-switch.mt-3(
                     inset
-                    label='Block IFrame Embedding'
+                    label='Bloquear Incorporação em IFrame'
                     color='red darken-2'
                     v-model='config.securityIframe'
                     persistent-hint
-                    hint='Prevents other websites from embedding your wiki in an iframe. This provides clickjacking protection.'
+                    hint='Impede que outros sites incorporem a intranet em um iframe. Oferece proteção contra clickjacking.'
                     )
 
                   v-divider.mt-3
                   v-switch(
                     inset
-                    label='Same Origin Referrer Policy'
+                    label='Política de Referrer na Mesma Origem'
                     color='red darken-2'
                     v-model='config.securityReferrerPolicy'
                     persistent-hint
-                    hint='Limits the referrer header to same origin.'
+                    hint='Limita o cabeçalho referrer à mesma origem.'
                     )
 
                   v-divider.mt-3
                   v-switch(
                     inset
-                    label='Trust X-Forwarded-* Proxy Headers'
+                    label='Confiar nos Cabeçalhos de Proxy X-Forwarded-*'
                     color='red darken-2'
                     v-model='config.securityTrustProxy'
                     persistent-hint
-                    hint='Should be enabled when using a reverse-proxy like nginx, apache, CloudFlare, etc in front of Wiki.js. Turn off otherwise.'
+                    hint='Deve ser ativado ao utilizar proxy reverso (nginx, Apache, etc.) na frente da aplicação. Caso contrário, mantenha desativado.'
                     )
 
                   //- v-divider.mt-3
@@ -73,15 +73,15 @@
                   v-divider.mt-3
                   v-switch(
                     inset
-                    label='Enforce HSTS'
+                    label='Forçar HSTS'
                     color='red darken-2'
                     v-model='config.securityHSTS'
                     persistent-hint
-                    hint='This ensures the connection cannot be established through an insecure HTTP connection.'
+                    hint='Garante que a conexão não possa ser estabelecida via HTTP inseguro.'
                     )
                   v-select.mt-5(
                     outlined
-                    label='HSTS Max Age'
+                    label='Duração Máxima do HSTS'
                     :items='hstsDurations'
                     v-model='config.securityHSTSDuration'
                     prepend-icon='mdi-subdirectory-arrow-right'
@@ -90,8 +90,8 @@
                     style='max-width: 450px;'
                     )
                   .pl-11.mt-3
-                    .caption Defines the duration for which the server should only deliver content through HTTPS.
-                    .caption It's a good idea to start with small values and make sure that nothing breaks on your wiki before moving to longer values.
+                    .caption Define a duração em que o servidor deve entregar conteúdo exclusivamente via HTTPS.
+                    .caption Recomenda-se iniciar com valores curtos e validar que tudo funciona corretamente antes de aumentar.
 
                   //- v-divider.mt-3
                   //- v-switch(
@@ -145,20 +145,20 @@
                   v-divider.mt-3
                   v-switch(
                     inset
-                    label='Scan and Sanitize SVG Uploads'
+                    label='Verificar e Sanitizar Envios SVG'
                     color='primary'
                     v-model='config.uploadScanSVG'
                     persistent-hint
-                    hint='Should SVG uploads be scanned for vulnerabilities and stripped of any potentially unsafe content.'
+                    hint='Verifica arquivos SVG enviados em busca de vulnerabilidades e remove conteúdo potencialmente inseguro.'
                     )
                   v-divider.mt-3
                   v-switch(
                     inset
-                    label='Force Download of Unsafe Extensions'
+                    label='Forçar Download de Extensões Inseguras'
                     color='primary'
                     v-model='config.uploadForceDownload'
                     persistent-hint
-                    hint='Should non-image files be forced as downloads when accessed directly. This prevents potential XSS attacks via unsafe file extensions uploads.'
+                    hint='Força o download de arquivos que não são imagem quando acessados diretamente, prevenindo ataques XSS.'
                     )
 
               v-card.mt-3.animated.fadeInUp.wait-p2s
@@ -279,12 +279,12 @@ export default {
         authJwtRenewablePeriod: '14d'
       },
       hstsDurations: [
-        { value: 300, text: '5 minutes' },
-        { value: 86400, text: '1 day' },
-        { value: 604800, text: '1 week' },
-        { value: 2592000, text: '1 month' },
-        { value: 31536000, text: '1 year' },
-        { value: 63072000, text: '2 years' }
+        { value: 300, text: '5 minutos' },
+        { value: 86400, text: '1 dia' },
+        { value: 604800, text: '1 semana' },
+        { value: 2592000, text: '1 mês' },
+        { value: 31536000, text: '1 ano' },
+        { value: 63072000, text: '2 anos' }
       ]
     }
   },
@@ -379,7 +379,7 @@ export default {
         })
         this.$store.commit('showNotification', {
           style: 'success',
-          message: 'Configuration saved successfully.',
+          message: 'Configurações salvas com sucesso.',
           icon: 'check'
         })
       } catch (err) {

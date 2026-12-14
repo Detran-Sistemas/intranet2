@@ -98,15 +98,18 @@
                     v-else
                     :class='(transparentChangeCount > 0 || hasPendingDraftToSubmit) ? "is-amber" : "is-emerald"'
                   )
-                  span.detran-sync-pill__text {{ isSavingDraft ? "Salvando em tempo real..." : (isAwaitingValidation ? "Aguardando validação" : (lastSavedTime ? ("Salvo às " + lastSavedTime) : "Edição contínua ativa")) }}
+                  span.detran-sync-pill__text {{ isSavingDraft ? "Salvando alterações..." : (isAwaitingValidation ? "Aguardando revisão dos colegas" : (lastSavedTime ? ("Salvo às " + lastSavedTime) : "Colaboração contínua ativa")) }}
                   button.detran-sync-pill__btn(
                     v-if='transparentChangeCount > 0 || hasPendingDraftToSubmit'
                     type='button'
-                    @click='dialogValidation = true'
+                    @click='openValidationModal'
                   )
                     v-icon(size='13' color='#ffffff') mdi-send
-                    span Submeter Validação
+                    span Enviar para Revisão
                     span.detran-sync-pill__counter(v-if='transparentChangeCount > 0') {{ transparentChangeCount }}
+
+              //- Botão de Destaque no Topo: Mural de Comunicados (conforme protótipo)
+              announcements-trigger-btn(v-if='isAuthenticated')
 
               //- Central de Notificações ("Novidades da Intranet")
               v-menu(
@@ -122,9 +125,9 @@
                 template(v-slot:activator='{ on }')
                   button.detran-header__action-btn(
                     v-on='on'
-                    title='Novidades da Intranet e Validações'
+                    title='Nossas Atualizações e Revisões'
                     type='button'
-                    aria-label='Novidades da Intranet'
+                    aria-label='Nossas Atualizações'
                   )
                     v-badge(
                       v-if='workflowPendingCount > 0'
@@ -141,8 +144,8 @@
                     .d-flex.align-center
                       v-icon.mr-2(color='#fcd34d', size='20') mdi-sparkles
                       div
-                        .text-subtitle-2.font-weight-bold Novidades da Intranet
-                        .caption(style='color: #a7f3d0;') Atualizações e tramitações de validação
+                        .text-subtitle-2.font-weight-bold Nossas Atualizações
+                        .caption(style='color: #a7f3d0;') Novidades e revisões em andamento
                     v-btn(x-small, text, dark, class='caption text-none', @click='markAllNotificationsRead') Marcar lidas
                   v-tabs(v-model='notifTab', grow, height='36', color='#1b6535')
                     v-tab.caption Todas ({{ workflowPendingCount }})
@@ -170,15 +173,15 @@
                                 | {{ !isNotificationRead(task) ? (task.state === "changes_requested" ? "Ajustar" : (task.state === "published" ? "Nova" : "Pendente")) : "Lida" }}
                             .caption.font-weight-bold.text-truncate {{ task.title || task.path }}
                             .text-caption.grey--text.text--darken-1.text-truncate
-                              | {{ task.state === "changes_requested" ? (task.lastComment ? "Motivo: " + task.lastComment : "Revisor solicitou ajustes") : (task.state === "published" ? "Documento publicado e ativo no portal" : ("Autor: " + (task.authorName || "Servidor"))) }}
+                              | {{ task.state === "changes_requested" ? (task.lastComment ? "Motivo: " + task.lastComment : "Revisor solicitou ajustes") : (task.state === "published" ? "Documento publicado e ativo no portal" : (canViewAuthors ? ("Autor: " + (task.authorName || "Servidor")) : "Validação em andamento")) }}
                     template(v-else)
                       .pa-6.text-center.grey--text
                         v-icon.mb-2(size='36', color='grey lighten-2') mdi-bell-check-outline
-                        .caption Nenhuma validação pendente no momento
+                        .caption Tudo em dia! Nenhuma revisão pendente por aqui
                   v-divider
                   v-card-actions.pa-2.grey.lighten-4.d-flex.justify-center
                     v-btn(text, small, color='#1b6535', href='/w', class='caption font-weight-bold text-none')
-                      span Ver painel completo de governança
+                      span Ir para nossa Central de Colaboração
                       v-icon(x-small, right) mdi-arrow-right
               //- App Launcher / Sistemas Satélites Integrados (anterior ao botão de usuário)
               v-menu(
@@ -199,8 +202,8 @@
                     v-icon(size='20' color='#288b4a') mdi-apps
                 v-card.detran-apps-popover(flat)
                   .detran-apps-popover__header(style='padding: 14px 16px; border-bottom: 1px solid #e2e8f0; background: #f8fafc;')
-                    .overline(style='font-size: 10px; font-weight: 700; color: #288b4a;') SISTEMAS INTEGRADOS
-                    .font-weight-bold(style='font-size: 14px; color: #1e293b;') Aplicações Satélites (Entra ID)
+                    .overline(style='font-size: 10px; font-weight: 700; color: #288b4a;') SISTEMAS DO NOSSO DIA A DIA
+                    .font-weight-bold(style='font-size: 14px; color: #1e293b;') Ferramentas Integradas
                   v-list(dense style='padding: 6px 0;')
                     v-list-item(
                       v-for='app in (internalApps && internalApps.length ? internalApps : [{ id: "servicedesk", nome: "Service Desk", icone: "mdi-headset", descricao: "Suporte e Chamados", resolvedSsoUrl: "/apps/servicedesk" }])'
@@ -218,7 +221,7 @@
                   v-divider
                   .pa-2.text-center
                     v-btn(text x-small color='primary' href='/apps')
-                      | Abrir Hub de Aplicações
+                      | Ver Todas as Ferramentas
 
               //- Seletor de Idiomas (quando há múltiplos idiomas configurados)
               v-menu(offset-y bottom transition='slide-y-transition' v-if='locales.length > 1')
@@ -309,6 +312,16 @@
                       v-icon(size='16' color='#94a3b8') mdi-chevron-right
 
                     a.detran-user-dropdown__item(
+                      href='/comunicados'
+                    )
+                      .detran-user-dropdown__item-icon
+                        v-icon(size='18' color='#288b4a') mdi-bullhorn-outline
+                      .detran-user-dropdown__item-text
+                        span.detran-user-dropdown__item-title Comunicados Internos
+                        span.detran-user-dropdown__item-desc Avisos, alertas e agenda
+                      v-icon(size='16' color='#94a3b8') mdi-chevron-right
+
+                    a.detran-user-dropdown__item(
                       href='/a'
                       @click.prevent='goToAdmin'
                     )
@@ -338,6 +351,8 @@
         //- Conteúdo principal scrollável
         .detran-content
           .detran-content__inner
+            urgent-banner(:show-acknowledged='path === "home"')
+            home-announcements(v-if='path === "home"')
 
             //- ----------------------------------------------------------------
             //- Cabeçalho da página (breadcrumb + título + botão editar)
@@ -380,10 +395,22 @@
                     aria-label='Voltar à página anterior'
                   )
                     v-icon.detran-back-btn__icon(size='18') mdi-arrow-left
-                  h2.detran-page-title {{ title }}
+                  template(v-if='isTransparentEditActive')
+                    .detran-inline-title-wrap
+                      input.detran-inline-title-input(
+                        ref='inlineTitleInput'
+                        v-model='editableTitle'
+                        type='text'
+                        placeholder='Título do documento...'
+                        aria-label='Título do documento'
+                        @input='onMetadataInput'
+                        @keydown.enter.prevent='focusEditorBody'
+                      )
+                      v-icon.detran-inline-title-wrap__icon(size='16' aria-hidden='true') mdi-pencil-outline
+                  h2.detran-page-title(v-else) {{ displayTitle }}
                   span.detran-notion-mode-badge(v-if='isTransparentEditActive')
                     v-icon(size='13' color='#1b6535') mdi-auto-fix
-                    span Modo Notion Ativo: Clique em qualquer texto para editar
+                    span Colaboração Ativa: Clique em qualquer texto para contribuir
 
             //- ----------------------------------------------------------------
             //- Wrapper flex: artigo + TOC
@@ -393,13 +420,13 @@
               //- Artigo principal
               article.detran-article.anim-hidden.anim-fade-in-up.stagger-3
 
-                //- Alerta de página não publicada (rascunho)
-                .detran-unpublished-alert(v-if='!isPagePublished' role='alert')
+                //- Alerta de página não publicada (rascunho) — oculto em folha de criação nova
+                .detran-unpublished-alert(v-if='!isPagePublished && !(isTransparentEditActive && !pageId)' role='alert')
                   .detran-unpublished-alert__icon
                     v-icon(size='20' color='#dc2626') mdi-alert-circle-outline
                   .detran-unpublished-alert__text
-                    strong {{ $t('common:page.unpublished', 'Página Não Publicada') }}:
-                    span &nbsp;{{ $t('common:page.unpublishedWarning', 'Esta página está em modo de rascunho e não está visível para usuários sem permissão de edição.') }}
+                    strong {{ $t('common:page.unpublished', 'Rascunho em Construção') }}:
+                    span &nbsp;{{ $t('common:page.unpublishedWarning', 'Esta página ainda está sendo preparada e só aparece para quem está colaborando na edição.') }}
 
                 //- Cabeçalho do artigo (metadados)
                 header.detran-article__header
@@ -407,7 +434,16 @@
                     .detran-article__icon(aria-hidden='true')
                       v-icon(color='#288b4a' size='22') {{ articleIcon }}
                     .detran-article__meta
-                      p.detran-article__category {{ displayCategory }}
+                      .detran-inline-desc-wrap(v-if='isTransparentEditActive')
+                        input.detran-inline-desc-input(
+                          ref='inlineDescInput'
+                          v-model='editableDescription'
+                          type='text'
+                          placeholder='Adicionar breve descrição ou resumo...'
+                          aria-label='Descrição ou resumo do documento'
+                          @input='onMetadataInput'
+                        )
+                      p.detran-article__category(v-else) {{ displayCategory }}
                       .detran-article__meta-row
                         span.detran-article__meta-item(v-if='displayReadTime')
                           v-icon(size='12' color='#94a3b8') mdi-clock-outline
@@ -415,18 +451,52 @@
                         span.detran-article__meta-sep(v-if='displayReadTime' aria-hidden='true') •
                         span.detran-article__meta-item(:title='fullUpdatedAt')
                           v-icon(size='12' color='#94a3b8') mdi-history
-                          | {{ $t('common:page.lastEditedOn', 'Editado por último em') }} {{ formattedUpdatedAt }}
-                        span.detran-article__meta-sep(aria-hidden='true') •
+                          | {{ $t('common:page.lastEditedOn', 'Atualizado de forma colaborativa em') }} {{ formattedUpdatedAt }}
+                        span.detran-article__meta-sep(v-if='canViewAuthors && authorName' aria-hidden='true') •
                         a.detran-article__meta-item.detran-article__meta-link(
+                          v-if='canViewAuthors && authorName'
                           :href='"/h/" + locale + "/" + path'
                           :title='$t("common:header.history", "Ver histórico de edições")'
                         )
                           v-icon(size='12' color='#94a3b8') mdi-account
                           | {{ authorName }}
-                      //- Tags
-                      .detran-article__tags(v-if='tagsArray.length')
+                      //- Tags (editáveis inline no modo transparente)
+                      .detran-article__tags.is-editable(v-if='isTransparentEditActive')
+                        span.detran-tag.detran-tag--editable(
+                          v-for='(tag, tIdx) in editableTags'
+                          :key='"ed-tag-" + tag + "-" + tIdx'
+                        )
+                          span {{ '#' + tag }}
+                          button.detran-tag__remove(
+                            type='button'
+                            title='Remover tag'
+                            aria-label='Remover tag'
+                            @click.stop='removeInlineTag(tIdx)'
+                          )
+                            v-icon(size='11') mdi-close
+                        .detran-tag-add
+                          input.detran-tag-add__input(
+                            v-model='newTagInput'
+                            type='text'
+                            placeholder='+ #tag'
+                            aria-label='Adicionar tag ao documento'
+                            @keydown.enter.prevent='addInlineTag'
+                            @keydown.space.prevent='addInlineTag'
+                            @keydown.188.prevent='addInlineTag'
+                            @blur='addInlineTag'
+                          )
+                          button.detran-tag-add__btn(
+                            v-if='newTagInput && newTagInput.trim()'
+                            type='button'
+                            title='Adicionar tag'
+                            aria-label='Confirmar nova tag'
+                            @mousedown.prevent
+                            @click='addInlineTag'
+                          )
+                            v-icon(size='13' color='#15803d') mdi-plus
+                      .detran-article__tags(v-else-if='displayTags.length')
                         a.detran-tag(
-                          v-for='tag in tagsArray'
+                          v-for='tag in displayTags'
                           :key='tag'
                           :href='"/t/" + tag'
                           :title='"Filtrar páginas pela tag #" + tag'
@@ -437,14 +507,33 @@
                     button.detran-edit-inline-btn(
                       type='button'
                       @click='editPage'
-                      :title='$t("common:header.editPage", "Editar Página")'
+                      :title='$t("common:header.editPage", "Colaborar nesta Página")'
                     )
                       v-icon(size='14') {{ isTransparentEditActive ? 'mdi-eye-outline' : 'mdi-pencil' }}
-                      span {{ isTransparentEditActive ? 'Modo Leitura' : $t('common:header.editPage', 'Editar Página') }}
+                      span {{ isTransparentEditActive ? 'Modo Leitura' : $t('common:header.editPage', 'Colaborar nesta Página') }}
 
                 //- Conteúdo renderizado (page.render — HTML do Wiki.js)
                 .detran-contents(ref='container' v-show='!isTransparentEditActive')
                   slot(name='contents')
+
+                //- Barra sutil de modelos rápidos na folha vazia
+                .detran-quick-templates(
+                  v-if='showQuickTemplates'
+                  role='region'
+                  aria-label='Modelos rápidos de documento'
+                )
+                  .detran-quick-templates__label
+                    v-icon(size='14' color='#1b6535') mdi-lightning-bolt-outline
+                    span Começar com um modelo:
+                  .detran-quick-templates__list
+                    button.detran-quick-template-btn(
+                      v-for='tpl in quickDocumentTemplates'
+                      :key='tpl.id'
+                      type='button'
+                      @click='selectQuickTemplate(tpl)'
+                    )
+                      v-icon(size='14') {{ tpl.icon }}
+                      span {{ tpl.label }}
 
                 //- Editor Transparente Notion-like (Detran-MG)
                 transparent-editor(
@@ -453,7 +542,9 @@
                   :initial-markdown='pageRawMarkdown'
                   :page-id='pageId'
                   :page-path='path'
-                  :page-title='title'
+                  :page-title='editableTitle || title'
+                  @first-input='onTransparentEditorTyping'
+                  @typing='onTransparentEditorTyping'
                   @change='onTransparentEditorChange'
                   @save-draft='onTransparentEditorSaveDraft'
                 )
@@ -461,7 +552,7 @@
                 validation-modal(
                   v-model='dialogValidation'
                   :change-count='transparentChangeCount'
-                  :page-title='title'
+                  :page-title='editableTitle || title || "Novo Documento"'
                   :loading='isSubmittingValidation'
                   @submit='onSubmitValidation'
                 )
@@ -530,14 +621,14 @@
               v-icon(size='15' color='#334155') mdi-printer
 
             button.detran-speed-dial__action(
-              v-if='canEdit'
+              v-if='canWritePages'
               @click='convertPage'
               :title='$t("common:header.convert", "Converter formato")'
             )
               v-icon(size='15' color='#334155') mdi-lightning-bolt
 
             button.detran-speed-dial__action(
-              v-if='canEdit'
+              v-if='canManagePages'
               @click='movePage'
               :title='$t("common:header.move", "Mover / Renomear página")'
             )
@@ -602,6 +693,7 @@
     .detran-toast-feedback(v-if='detranToastVisible')
       v-icon(size='18' :color='detranToastType === "error" ? "#f87171" : "#34d399"') {{ detranToastType === 'error' ? 'mdi-alert-circle' : 'mdi-check-circle' }}
       span {{ detranToastMessage }}
+    announcements-modal(v-if='isAuthenticated', :auto-open-on-home='path === "home"')
     notify
 </template>
 
@@ -619,15 +711,23 @@ import movePageMutation from 'gql/common/common-pages-mutation-move.gql'
 import gql from 'graphql-tag'
 import TransparentEditor from '../../default/components/transparent-editor/transparent-editor.vue'
 import ValidationModal from '../../default/components/transparent-editor/validation-modal.vue'
+import UrgentBanner from '../../../components/common/urgent-banner.vue'
+import HomeAnnouncements from '../../../components/common/home-announcements.vue'
+import AnnouncementsTriggerBtn from '../../../components/common/announcements-trigger-btn.vue'
+import AnnouncementsModal from '../../../components/common/announcements-modal.vue'
 import { MUTATION_SAVE_DRAFT, MUTATION_WORKFLOW_SUBMIT, QUERY_DRAFT_AND_POLICY } from '../../../store/detran-workflow'
 import {
+  QUICK_DOCUMENT_TEMPLATES,
   loadTransparentPageSource,
   saveTransparentDraft,
   submitTransparentValidation,
-  computeSearchCollapseOnScroll
+  computeSearchCollapseOnScroll,
+  validateSubmissionFields,
+  addTagToList,
+  buildOneClickNewDraftUrl
 } from '../../default/components/transparent-editor/utils/editor-controller'
 
-/* global siteLangs */
+/* global siteLangs, siteConfig */
 
 Vue.component('Tabset', Tabset)
 
@@ -674,7 +774,11 @@ export default {
     PageDelete: () => import('@/components/common/page-delete.vue'),
     PageConvert: () => import('@/components/common/page-convert.vue'),
     TransparentEditor,
-    ValidationModal
+    ValidationModal,
+    UrgentBanner,
+    HomeAnnouncements,
+    AnnouncementsTriggerBtn,
+    AnnouncementsModal
   },
 
   // ---------------------------------------------------------------------------
@@ -720,6 +824,13 @@ export default {
       internalApps: [],
       isTransparentEditActive: false,
       pageRawMarkdown: '',
+      editableTitle: this.title || '',
+      editableDescription: this.description || '',
+      editableTags: this.extractEditableTags(this.tags),
+      newTagInput: '',
+      metadataSaveTimer: null,
+      templateDismissed: false,
+      editorHasTyped: false,
       transparentToc: [],
       transparentChangeCount: 0,
       dialogValidation: false,
@@ -749,6 +860,24 @@ export default {
     }
   },
 
+  watch: {
+    title (val) {
+      if (!this.activeDraftId && !this.isTransparentEditActive) {
+        this.editableTitle = val || ''
+      }
+    },
+    description (val) {
+      if (!this.activeDraftId && !this.isTransparentEditActive) {
+        this.editableDescription = val || ''
+      }
+    },
+    tags (val) {
+      if (!this.activeDraftId && !this.isTransparentEditActive) {
+        this.editableTags = this.extractEditableTags(val)
+      }
+    }
+  },
+
   computed: {
     // -------------------------------------------------------------------------
     // Usuário & Busca (sincronizados com Vuex store)
@@ -761,7 +890,7 @@ export default {
     rawPictureUrl: get('user/pictureUrl'),
 
     searchPlaceholder () {
-      return this.$t('common:header.searchPlaceholder', 'Pesquisar procedimentos, manuais, sistemas...')
+      return this.$t('common:header.searchPlaceholder', 'O que você precisa encontrar hoje? Busque manuais, rotinas, sistemas...')
     },
     userName () {
       if (this.rawUserName && this.rawUserName.trim().length > 0 && this.rawUserName !== 'Guest') {
@@ -887,13 +1016,27 @@ export default {
     isPagePublished () {
       return this.isPublished === true || this.isPublished === 'true' || this.isPublished === 1 || this.isPublished === '1'
     },
-    canEdit () {
+    canWriteDrafts () {
       const p = this.effectivePermsObj
-      return (p.pages && (p.pages.write || p.pages.manage)) || false
+      return Boolean(p.drafts && p.drafts.write)
+    },
+    canWritePages () {
+      const p = this.effectivePermsObj
+      return Boolean(p.pages && (p.pages.write || p.pages.manage))
+    },
+    canManagePages () {
+      const p = this.effectivePermsObj
+      return Boolean(p.pages && p.pages.manage)
+    },
+    canViewAuthors () {
+      const p = this.effectivePermsObj
+      return Boolean(p.authors && p.authors.view)
+    },
+    canEdit () {
+      return this.canWritePages || this.canWriteDrafts
     },
     canCreate () {
-      const p = this.effectivePermsObj
-      return (p.pages && (p.pages.write || p.pages.manage)) || false
+      return this.canWritePages || this.canWriteDrafts
     },
     canDelete () {
       const p = this.effectivePermsObj
@@ -931,8 +1074,33 @@ export default {
     tagsArray () {
       return this.rawTagsArray.filter(t => !t.toLowerCase().startsWith('icon:'))
     },
+    iconTags () {
+      return this.rawTagsArray.filter(t => t.toLowerCase().startsWith('icon:'))
+    },
+    tagsToPersist () {
+      return [...this.iconTags, ...(this.editableTags || [])]
+    },
+    displayTitle () {
+      return this.editableTitle || this.title || ''
+    },
+    displayTags () {
+      return this.isTransparentEditActive ? (this.editableTags || []) : this.tagsArray
+    },
+    quickDocumentTemplates () {
+      return QUICK_DOCUMENT_TEMPLATES
+    },
+    showQuickTemplates () {
+      return Boolean(
+        this.isTransparentEditActive &&
+        !this.templateDismissed &&
+        !this.editorHasTyped &&
+        !String(this.pageRawMarkdown || '').trim()
+      )
+    },
     displayCategory () {
-      if (this.description && this.description !== this.title) return this.description
+      const desc = this.isTransparentEditActive ? this.editableDescription : this.description
+      const ttl = this.isTransparentEditActive ? this.editableTitle : this.title
+      if (desc && desc !== ttl) return desc
       if (this.path === 'home') return 'Início'
       return this.$t('common:page.category', 'Página')
     },
@@ -1152,6 +1320,9 @@ export default {
         this.loadPageSourceForTransparentEdit().then(() => {
           if (shouldAutoEdit === '1' || shouldAutoEdit === 'true') {
             this.isTransparentEditActive = true
+            this.$nextTick(() => {
+              this.focusTitleOnNewDocument()
+            })
           }
         })
       }
@@ -1184,6 +1355,8 @@ export default {
     if (this._tocObserver) this._tocObserver.disconnect()
     if (this._scrollRafId) cancelAnimationFrame(this._scrollRafId)
     if (this._scrollCleanup) this._scrollCleanup()
+    if (this.metadataSaveTimer) clearTimeout(this.metadataSaveTimer)
+    if (this.detranToastTimer) clearTimeout(this.detranToastTimer)
   },
 
   methods: {
@@ -1374,6 +1547,146 @@ export default {
       this.toggleTransparentEdit()
     },
 
+    extractEditableTags (tags) {
+      if (!Array.isArray(tags)) return []
+      return tags
+        .map(t => {
+          if (typeof t === 'string') return t
+          if (t && typeof t === 'object') return t.tag || t.title || ''
+          return ''
+        })
+        .filter(t => Boolean(t) && !String(t).toLowerCase().startsWith('icon:'))
+    },
+
+    focusTitleOnNewDocument () {
+      if (this.isTransparentEditActive && !this.pageId && !String(this.editableTitle || '').trim()) {
+        const input = this.$refs.inlineTitleInput
+        if (input && typeof input.focus === 'function') {
+          input.focus()
+        }
+      }
+    },
+
+    focusEditorBody () {
+      this.$nextTick(() => {
+        if (this.$refs.transparentEditor && typeof this.$refs.transparentEditor.focusFirstBlock === 'function') {
+          this.$refs.transparentEditor.focusFirstBlock({ caretAtEnd: true })
+        }
+      })
+    },
+
+    onTransparentEditorTyping () {
+      this.editorHasTyped = true
+      this.templateDismissed = true
+    },
+
+    selectQuickTemplate (tpl) {
+      this.templateDismissed = true
+      if (!tpl || tpl.id === 'blank') {
+        this.focusEditorBody()
+        return
+      }
+      if (this.$refs.transparentEditor && typeof this.$refs.transparentEditor.applyTemplate === 'function') {
+        this.$refs.transparentEditor.applyTemplate(tpl.markdown || '')
+      } else {
+        this.onTransparentEditorChange({ markdown: tpl.markdown || '', toc: [] })
+      }
+    },
+
+    onMetadataInput () {
+      if (!this.isTransparentEditActive || this.isAwaitingValidation || this.isSubmittingValidation) {
+        return
+      }
+      this.transparentChangeCount++
+      this.hasPendingDraftToSubmit = true
+      this.isAwaitingValidation = false
+      if (this.metadataSaveTimer) {
+        clearTimeout(this.metadataSaveTimer)
+      }
+      this.metadataSaveTimer = setTimeout(() => {
+        this.metadataSaveTimer = null
+        this.persistMetadataDraft()
+      }, 600)
+    },
+
+    addInlineTag () {
+      const raw = String(this.newTagInput || '').trim()
+      if (!raw) return
+      const nextTags = addTagToList(this.editableTags, raw)
+      this.newTagInput = ''
+      if (nextTags.length !== this.editableTags.length) {
+        this.editableTags = nextTags
+        this.onMetadataInput()
+      }
+    },
+
+    removeInlineTag (index) {
+      if (index < 0 || index >= this.editableTags.length) return
+      this.editableTags.splice(index, 1)
+      this.onMetadataInput()
+    },
+
+    async persistMetadataDraft () {
+      if (!this.isTransparentEditActive || this.isAwaitingValidation || this.isSubmittingValidation) {
+        return
+      }
+      this.isSavingDraft = true
+      try {
+        const res = await saveTransparentDraft({
+          apollo: this.$apollo,
+          mutationSaveDraft: MUTATION_SAVE_DRAFT,
+          activeDraftId: this.activeDraftId,
+          pageId: this.pageId,
+          path: this.path,
+          locale: this.locale,
+          title: this.editableTitle,
+          description: this.editableDescription,
+          markdown: this.pageRawMarkdown || '',
+          tags: this.tagsToPersist
+        })
+        if (res && res.succeeded) {
+          if (res.draftId) {
+            this.activeDraftId = res.draftId
+          }
+          this.hasPendingDraftToSubmit = true
+          this.lastSavedTime = new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })
+        } else {
+          this.lastSavedTime = ''
+          this.showDetranToast((res && res.message) || 'Não foi possível salvar os metadados do rascunho.', 'error')
+        }
+      } catch (err) {
+        this.lastSavedTime = ''
+        this.showDetranToast('Erro ao salvar rascunho: ' + (err.message || 'Falha na comunicação.'), 'error')
+      } finally {
+        this.isSavingDraft = false
+      }
+    },
+
+    openValidationModal () {
+      if (this.newTagInput && this.newTagInput.trim()) {
+        this.addInlineTag()
+      }
+      const validation = validateSubmissionFields({
+        title: this.editableTitle,
+        markdown: this.pageRawMarkdown
+      })
+      if (!validation.valid) {
+        this.showDetranToast(validation.message, 'error')
+        if (validation.missingTitle) {
+          this.$nextTick(() => {
+            const input = this.$refs.inlineTitleInput
+            if (input && typeof input.focus === 'function') {
+              input.focus()
+            }
+          })
+        } else if (validation.missingContent) {
+          this.focusEditorBody()
+        }
+        return
+      }
+      this.dialogValidation = true
+    },
+
     /* eslint-disable vue/custom-event-name-casing */
     async toggleTransparentEdit () {
       if (!this.canEdit) return
@@ -1388,6 +1701,11 @@ export default {
         return
       }
       this.isTransparentEditActive = !this.isTransparentEditActive
+      if (this.isTransparentEditActive) {
+        this.$nextTick(() => {
+          this.focusTitleOnNewDocument()
+        })
+      }
     },
 
     async loadPageSourceForTransparentEdit () {
@@ -1409,6 +1727,19 @@ export default {
           pageId: this.pageId
         })
         this.pageRawMarkdown = res.markdown
+        if (String(res.markdown || '').trim()) {
+          this.editorHasTyped = true
+          this.templateDismissed = true
+        }
+        if (typeof res.draftTitle === 'string') {
+          this.editableTitle = res.draftTitle
+        }
+        if (typeof res.draftDescription === 'string') {
+          this.editableDescription = res.draftDescription
+        }
+        if (Array.isArray(res.draftTags)) {
+          this.editableTags = this.extractEditableTags(res.draftTags)
+        }
         if (res.draftId) {
           this.activeDraftId = res.draftId
           const isSubmitted = res.draftState === 'in_review' ||
@@ -1432,6 +1763,14 @@ export default {
       if (!this.isTransparentEditActive || this.isAwaitingValidation || this.isSubmittingValidation) {
         return
       }
+      if (this.metadataSaveTimer) {
+        clearTimeout(this.metadataSaveTimer)
+        this.metadataSaveTimer = null
+      }
+      if (String(markdown || '').trim()) {
+        this.editorHasTyped = true
+        this.templateDismissed = true
+      }
       this.transparentToc = toc
       this.transparentChangeCount++
       this.isAwaitingValidation = false
@@ -1446,10 +1785,10 @@ export default {
           pageId: this.pageId,
           path: this.path,
           locale: this.locale,
-          title: this.title,
-          description: this.description,
+          title: this.editableTitle,
+          description: this.editableDescription,
           markdown,
-          tags: this.tagsArray || []
+          tags: this.tagsToPersist
         })
         if (res && res.succeeded) {
           if (res.draftId) {
@@ -1481,12 +1820,38 @@ export default {
     },
 
     async onSubmitValidation ({ comment }) {
+      if (this.newTagInput && this.newTagInput.trim()) {
+        this.addInlineTag()
+      }
+      const validation = validateSubmissionFields({
+        title: this.editableTitle,
+        markdown: this.pageRawMarkdown
+      })
+      if (!validation.valid) {
+        this.dialogValidation = false
+        this.showDetranToast(validation.message, 'error')
+        if (validation.missingTitle) {
+          this.$nextTick(() => {
+            const input = this.$refs.inlineTitleInput
+            if (input && typeof input.focus === 'function') {
+              input.focus()
+            }
+          })
+        } else if (validation.missingContent) {
+          this.focusEditorBody()
+        }
+        return
+      }
+      if (this.metadataSaveTimer) {
+        clearTimeout(this.metadataSaveTimer)
+        this.metadataSaveTimer = null
+      }
       if (this.$refs.transparentEditor && typeof this.$refs.transparentEditor.clearPendingSave === 'function') {
         this.$refs.transparentEditor.clearPendingSave()
       }
       this.isSubmittingValidation = true
       try {
-        if (this.pageRawMarkdown || !this.activeDraftId || this.isSavingDraft) {
+        if (this.transparentChangeCount > 0 || this.pageRawMarkdown || !this.activeDraftId || this.isSavingDraft) {
           const saved = await saveTransparentDraft({
             apollo: this.$apollo,
             mutationSaveDraft: MUTATION_SAVE_DRAFT,
@@ -1494,10 +1859,10 @@ export default {
             pageId: this.pageId,
             path: this.path,
             locale: this.locale,
-            title: this.title,
-            description: this.description,
+            title: this.editableTitle,
+            description: this.editableDescription,
             markdown: this.pageRawMarkdown,
-            tags: this.tagsArray || []
+            tags: this.tagsToPersist
           })
           if (saved && !saved.succeeded) {
             this.showDetranToast(saved.message || 'Não foi possível salvar antes de enviar.', 'error')
@@ -1620,7 +1985,9 @@ export default {
     },
 
     newPage () {
-      this.newPageModal = true
+      if (!this.canCreate) return
+      const loc = this.locale || (typeof siteConfig !== 'undefined' && siteConfig && siteConfig.lang) || 'pt-br'
+      window.location.assign(buildOneClickNewDraftUrl(loc))
     },
 
     pageNewCreate ({ path, locale }) {
@@ -2855,6 +3222,142 @@ export default {
   @include mobile { font-size: 1.5rem; }
 }
 
+.detran-inline-title-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex: 1;
+  min-width: 240px;
+  max-width: 100%;
+
+  &__icon {
+    color: $slate-400 !important;
+    flex-shrink: 0;
+  }
+}
+
+.detran-inline-title-input {
+  width: 100%;
+  min-width: 220px;
+  background: transparent;
+  border: none;
+  border-bottom: 2px solid transparent;
+  outline: none;
+  font-family: $font-family-base;
+  font-size: 1.875rem;
+  font-weight: 700;
+  color: $slate-800;
+  letter-spacing: -0.025em;
+  line-height: 1.2;
+  padding: 2px 4px;
+  border-radius: 6px;
+  transition: border-color 0.15s ease, background-color 0.15s ease;
+
+  @include mobile { font-size: 1.5rem; }
+
+  &::placeholder {
+    color: $slate-400;
+    font-weight: 600;
+  }
+
+  &:hover {
+    background-color: rgba(255, 255, 255, 0.55);
+  }
+
+  &:focus {
+    background-color: rgba(255, 255, 255, 0.9);
+    border-bottom-color: $detran-500;
+  }
+}
+
+.detran-inline-desc-wrap {
+  width: 100%;
+  margin-bottom: 2px;
+}
+
+.detran-inline-desc-input {
+  width: 100%;
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  outline: none;
+  font-family: $font-family-base;
+  font-size: 0.875rem;
+  font-weight: 500;
+  color: $slate-700;
+  padding: 2px 6px;
+  margin-left: -6px;
+  transition: border-color 0.15s ease, background-color 0.15s ease;
+
+  &::placeholder {
+    color: $slate-400;
+    font-weight: 400;
+  }
+
+  &:hover {
+    background-color: $slate-50;
+  }
+
+  &:focus {
+    background-color: #ffffff;
+    border-color: $detran-300;
+  }
+}
+
+.detran-quick-templates {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 0.75rem;
+  padding: 0.625rem 0.875rem;
+  margin-bottom: 1.25rem;
+  background: $detran-50;
+  border: 1px dashed $detran-200;
+  border-radius: $radius-lg;
+
+  &__label {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.375rem;
+    font-size: 0.75rem;
+    font-weight: 600;
+    color: $detran-800;
+    white-space: nowrap;
+  }
+
+  &__list {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem;
+  }
+}
+
+.detran-quick-template-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+  padding: 0.35rem 0.75rem;
+  border-radius: $radius-full;
+  border: 1px solid $slate-200;
+  background: #ffffff;
+  color: $slate-700;
+  font-size: 0.75rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: $transition-fast;
+
+  .v-icon {
+    color: $detran-600 !important;
+  }
+
+  &:hover {
+    border-color: $detran-400;
+    background: $detran-100;
+    color: $detran-800;
+  }
+}
+
 .detran-edit-inline-btn {
   display: inline-flex !important;
   align-items: center !important;
@@ -3171,6 +3674,66 @@ export default {
     background: $detran-100;
     color: $detran-800;
     text-decoration: none;
+  }
+
+  &--editable {
+    gap: 0.25rem;
+    border: 1px solid $detran-200;
+    padding-right: 0.25rem;
+  }
+
+  &__remove {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 14px;
+    height: 14px;
+    border: none;
+    background: transparent;
+    color: $detran-700;
+    cursor: pointer;
+    border-radius: 9999px;
+    padding: 0;
+
+    &:hover {
+      background: $detran-200;
+      color: $detran-900;
+    }
+  }
+}
+
+.detran-tag-add {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  border: 1px dashed $slate-300;
+  border-radius: $radius-sm;
+  padding: 0 0.375rem;
+  background: #ffffff;
+  height: 22px;
+
+  &__input {
+    width: 74px;
+    border: none;
+    outline: none;
+    background: transparent;
+    font-size: 0.6875rem;
+    font-weight: 500;
+    color: $slate-700;
+
+    &::placeholder {
+      color: $slate-400;
+    }
+  }
+
+  &__btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    border: none;
+    background: transparent;
+    padding: 0;
+    cursor: pointer;
   }
 }
 

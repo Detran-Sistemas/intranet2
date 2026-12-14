@@ -28,25 +28,25 @@
           v-menu(offset-y, origin='top right')
             template(v-slot:activator='{ on }')
               v-btn.ml-3.animated.fadeInDown.wait-p2s(color='primary', v-on='on', depressed, dark)
-                span Actions
+                span Ações
                 v-icon(right) mdi-chevron-down
             v-list(dense, nav)
               v-list-item(v-if='!user.isActive', @click='activateUser')
                 v-list-item-icon
                   v-icon(color='purple') mdi-account-key
-                v-list-item-title Activate
+                v-list-item-title Ativar
               v-list-item(v-else, @click='deactivateUser', :disabled='user.id == currentUserId || user.isSystem')
                 v-list-item-icon
                   v-icon(color='purple') mdi-account-cancel
-                v-list-item-title Deactivate
+                v-list-item-title Desativar
               v-list-item(@click='verifyUser', :disabled='user.isVerified')
                 v-list-item-icon
                   v-icon(color='blue') mdi-account-check
-                v-list-item-title Set as Verified
+                v-list-item-title Marcar como Verificado
               v-list-item(@click='deleteUserConfirm', :disabled='user.id == currentUserId || user.isSystem')
                 v-list-item-icon
                   v-icon(color='red') mdi-trash-can-outline
-                v-list-item-title Delete
+                v-list-item-title Excluir
           v-btn.ml-3.animated.fadeInDown(color='primary', large, depressed, @click='updateUser')
             v-icon(left) mdi-check
             span {{$t('admin:users.updateUser')}}
@@ -165,7 +165,7 @@
                     template(v-slot:activator='{ on }')
                       v-btn(icon, color='grey', x-small, v-on='on', disabled)
                         v-icon mdi-email
-                    span Send Password Reset Email
+                    span Enviar E-mail de Redefinição de Senha
             template(v-if='user.providerIs2FACapable')
               v-divider
               v-list-item
@@ -173,8 +173,8 @@
                   v-icon mdi-two-factor-authentication
                 v-list-item-content
                   v-list-item-title {{$t('admin:users.tfa')}}
-                  v-list-item-subtitle.green--text(v-if='user.tfaIsActive') Active
-                  v-list-item-subtitle.red--text(v-else) Inactive
+                  v-list-item-subtitle.green--text(v-if='user.tfaIsActive') Ativo
+                  v-list-item-subtitle.red--text(v-else) Inativo
                 v-list-item-action
                   v-tooltip(top)
                     template(v-slot:activator='{ on }')
@@ -355,7 +355,7 @@
           .d-flex.align-center.mt-3
             v-btn.text-none(color='primary', depressed, @click='deleteSearchUserDialog = true')
               v-icon(left) mdi-clipboard-account
-              | Select User...
+              | Selecionar Usuário...
             .caption.pl-3
               strong ID {{deleteReplaceUser.id}}
               .caption {{deleteReplaceUser.name}}
@@ -709,7 +709,7 @@ export default {
       } else {
         this.$store.commit('showNotification', {
           style: 'red',
-          message: _.get(resp, 'data.users.activate.responseResult.message', 'An unexpected error occurred.'),
+          message: _.get(resp, 'data.users.activate.responseResult.message', 'Ocorreu um erro inesperado.'),
           icon: 'warning'
         })
       }
@@ -749,7 +749,7 @@ export default {
       } else {
         this.$store.commit('showNotification', {
           style: 'red',
-          message: _.get(resp, 'data.users.deactivate.responseResult.message', 'An unexpected error occurred.'),
+          message: _.get(resp, 'data.users.deactivate.responseResult.message', 'Ocorreu um erro inesperado.'),
           icon: 'warning'
         })
       }
@@ -798,7 +798,7 @@ export default {
       } else {
         this.$store.commit('showNotification', {
           style: 'red',
-          message: _.get(resp, 'data.users.delete.responseResult.message', 'An unexpected error occurred.'),
+          message: _.get(resp, 'data.users.delete.responseResult.message', 'Ocorreu um erro inesperado.'),
           icon: 'warning'
         })
       }
@@ -809,13 +809,13 @@ export default {
       if (selUsr.id === this.user.id) {
         this.$store.commit('showNotification', {
           style: 'red',
-          message: 'You cannot select the account you\'re about to delete!',
+          message: 'Você não pode selecionar a conta que está prestes a excluir!',
           icon: 'warning'
         })
       } else if (selUsr.id === 2) {
         this.$store.commit('showNotification', {
           style: 'red',
-          message: 'You cannot use the guest account for this operation.',
+          message: 'Você não pode usar a conta de convidado para esta operação.',
           icon: 'warning'
         })
       } else {
@@ -864,7 +864,7 @@ export default {
       } else {
         this.$store.commit('showNotification', {
           style: 'red',
-          message: _.get(resp, 'data.users.update.responseResult.message', 'An unexpected error occurred.'),
+          message: _.get(resp, 'data.users.update.responseResult.message', 'Ocorreu um erro inesperado.'),
           icon: 'warning'
         })
       }
@@ -935,7 +935,7 @@ export default {
       } else {
         this.$store.commit('showNotification', {
           style: 'red',
-          message: _.get(resp, 'data.users.verify.responseResult.message', 'An unexpected error occurred.'),
+          message: _.get(resp, 'data.users.verify.responseResult.message', 'Ocorreu um erro inesperado.'),
           icon: 'warning'
         })
       }
@@ -976,7 +976,7 @@ export default {
         } else {
           this.$store.commit('showNotification', {
             style: 'red',
-            message: _.get(resp, 'data.users.disableTFA.responseResult.message', 'An unexpected error occurred.'),
+            message: _.get(resp, 'data.users.disableTFA.responseResult.message', 'Ocorreu um erro inesperado.'),
             icon: 'warning'
           })
         }
@@ -1010,7 +1010,7 @@ export default {
         } else {
           this.$store.commit('showNotification', {
             style: 'red',
-            message: _.get(resp, 'data.users.enableTFA.responseResult.message', 'An unexpected error occurred.'),
+            message: _.get(resp, 'data.users.enableTFA.responseResult.message', 'Ocorreu um erro inesperado.'),
             icon: 'warning'
           })
         }

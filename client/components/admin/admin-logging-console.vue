@@ -1,9 +1,9 @@
 <template lang='pug'>
   v-dialog(v-model='isShown', width='90vw', max-width='1200')
     .dialog-header
-      span Live Console
+      span Console em Tempo Real
       v-spacer
-      .caption.blue--text.text--lighten-3.mr-3 Streaming...
+      .caption.blue--text.text--lighten-3.mr-3 Transmitindo...
       v-progress-circular(
         indeterminate
         color='blue lighten-3'
@@ -15,10 +15,10 @@
       v-spacer
       v-btn(outline, @click='clear')
         v-icon(left) cancel_presentation
-        span Clear
+        span Limpar
       v-btn(outline, @click='close')
         v-icon(left) close
-        span Close
+        span Fechar
 </template>
 
 <script>

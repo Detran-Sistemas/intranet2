@@ -12,6 +12,10 @@ const qs = require('querystring')
 
 const tmplCreateRegex = /^[0-9]+(,[0-9]+)?$/
 const appsCatalog = require('../detran/apps/catalog')
+const { isDraftAuthor, hydrateDraftAuthorEmail } = require('../detran/workflow/use-cases')
+const { redactAuthorFields } = require('../detran/author-visibility')
+const announcementsRouter = require('../detran/announcements/router')
+const { canPublishAnnouncements } = require('../detran/announcements/service')
 
 // -------------------------------------------------------------
 // Interceptor Global de Redirecionamento Satélite (?returnApp=)
@@ -91,6 +95,11 @@ router.get('/api/detran/apps', (req, res) => {
     apps: userApps
   })
 })
+
+/**
+ * API REST para Módulo de Comunicados Detran-MG
+ */
+router.use('/api/detran/announcements', announcementsRouter)
 
 /**
  * Endpoint de CDN para o SDK Corporativo @detran/sso-client (Browser IIFE Bundle)
@@ -373,7 +382,8 @@ router.get(['/h', '/h/*'], async (req, res, next) => {
     _.set(res.locals, 'pageMeta.title', page.title)
     _.set(res.locals, 'pageMeta.description', page.description)
 
-    res.render('history', { page, effectivePermissions })
+    const safePage = redactAuthorFields(page, Boolean(effectivePermissions.authors && effectivePermissions.authors.view))
+    res.render('history', { page: safePage, effectivePermissions })
   } else {
     res.redirect(`/${pageArgs.path}`)
   }
@@ -458,6 +468,43 @@ router.get(['/w', '/w/*'], async (req, res, next) => {
   res.render('workflow', {
     sidebar,
     locale
+  })
+})
+
+/**
+ * Detran Comunicados (Módulo de Comunicados & Máxima Urgência)
+ */
+router.get(['/comunicados', '/comunicados/*'], async (req, res, next) => {
+  if (!req.user || req.user.id < 1 || req.user.id === 2) {
+    return res.redirect('/login')
+  }
+
+  const locale = req.cookies.locale || WIKI.config.lang.code || 'pt-br'
+  let sdi = 1
+  let sidebar = []
+  try {
+    let rawItems = await WIKI.models.navigation.getTree({ cache: true, locale, groups: req.user.groups })
+    if (!rawItems || rawItems.length === 0) {
+      rawItems = await WIKI.models.navigation.getTree({ cache: true, locale: WIKI.config.lang.code || 'en', groups: req.user.groups })
+    }
+    sidebar = (rawItems || []).map(n => ({
+      i: 'sdi-' + (sdi++),
+      k: n.kind,
+      l: n.label,
+      c: n.icon,
+      y: n.targetType,
+      t: n.target
+    }))
+  } catch (err) {
+    sidebar = []
+  }
+
+  _.set(res.locals, 'pageMeta.title', 'Comunicados')
+  res.set('Cache-Control', 'no-cache, no-store, must-revalidate')
+  res.render('comunicados', {
+    sidebar,
+    locale,
+    canPublish: canPublishAnnouncements(req.user)
   })
 })
 
@@ -574,24 +621,41 @@ router.get('/*', async (req, res, next) => {
 
       // -> Effective Permissions
       const effectivePermissions = WIKI.auth.getEffectivePermissions(req, pageArgs)
+      const canWriteDraft = Boolean(effectivePermissions.pages.write || (effectivePermissions.drafts && effectivePermissions.drafts.write))
+      const canReviewOrManage = Boolean(effectivePermissions.pages.manage || effectivePermissions.system.manage || (effectivePermissions.drafts && (effectivePermissions.drafts.review || effectivePermissions.drafts.approve)))
+      let isSynthesizedDraft = false
 
       // -> Synthesize draft page view when unpublished page has an active workflow draft or ?edit=1
-      if (!page && effectivePermissions.pages.write) {
+      if (!page && effectivePermissions.pages.read && Boolean(pageArgs.path) && !pageHelper.isReservedPath(pageArgs.path) && (canWriteDraft || canReviewOrManage)) {
         try {
           const DetranWfDraft = require('../models/detranWfDraft')
-          const activeDraft = await DetranWfDraft.query()
+          const defaultLocale = (WIKI.config && WIKI.config.lang && WIKI.config.lang.code) || 'pt-br'
+          const draftCandidates = await DetranWfDraft.query()
             .where('path', pageArgs.path)
-            .whereRaw('LOWER(locale) = ?', [String(pageArgs.locale || 'pt-br').toLowerCase()])
+            .whereRaw('LOWER(locale) = ?', [String(pageArgs.locale || defaultLocale).toLowerCase()])
             .whereIn('state', ['draft', 'changes_requested', 'in_review', 'awaiting_approval'])
             .orderBy('updatedAt', 'desc')
-            .first()
-          if (activeDraft || req.query.edit === '1' || req.query.edit === 'true') {
+
+          let activeDraft = null
+          for (const candidate of draftCandidates) {
+            await hydrateDraftAuthorEmail(candidate)
+            const canViewCandidate = canReviewOrManage || (req.user && Number(req.user.id) !== 2 && isDraftAuthor(candidate, req.user))
+            if (canViewCandidate) {
+              activeDraft = candidate
+              break
+            }
+          }
+
+          if (activeDraft || (canWriteDraft && (req.query.edit === '1' || req.query.edit === 'true'))) {
             const nowIso = new Date().toISOString()
+            const isTempDraftPath = /^rascunhos\/novo-/i.test(pageArgs.path)
+            const fallbackTitle = isTempDraftPath ? '' : _.startCase(_.last(pageArgs.path.split('/')) || pageArgs.path)
+            isSynthesizedDraft = true
             page = {
               id: (activeDraft && activeDraft.pageId) || 0,
               path: pageArgs.path,
               localeCode: pageArgs.locale,
-              title: (activeDraft && activeDraft.title) || _.startCase(_.last(pageArgs.path.split('/')) || pageArgs.path),
+              title: (activeDraft && activeDraft.title) ? activeDraft.title : fallbackTitle,
               description: (activeDraft && activeDraft.description) || '',
               isPublished: false,
               isPrivate: false,
@@ -601,8 +665,8 @@ router.get('/*', async (req, res, next) => {
               content: (activeDraft && activeDraft.content) || '',
               render: '',
               toc: '[]',
-              contentType: 'markdown',
-              editorKey: 'markdown',
+              contentType: (activeDraft && activeDraft.contentType) || 'markdown',
+              editorKey: (activeDraft && activeDraft.editorKey) || 'markdown',
               createdAt: (activeDraft && activeDraft.createdAt) || nowIso,
               updatedAt: (activeDraft && activeDraft.updatedAt) || nowIso,
               authorId: (activeDraft && activeDraft.authorId) || req.user.id,
@@ -644,7 +708,10 @@ router.get('/*', async (req, res, next) => {
         if (pageIsPublished && !_.isEmpty(page.publishEndDate)) {
           pageIsPublished = moment(page.publishEndDate).isSameOrAfter()
         }
-        if (!pageIsPublished && !effectivePermissions.pages.write) {
+        const canViewUnpublished = isSynthesizedDraft ?
+          (canWriteDraft || canReviewOrManage) :
+          (effectivePermissions.pages.write || effectivePermissions.pages.manage || effectivePermissions.system.manage)
+        if (!pageIsPublished && !canViewUnpublished) {
           _.set(res.locals, 'pageMeta.title', 'Unauthorized')
           return res.status(403).render('unauthorized', {
             action: 'view'
@@ -739,9 +806,10 @@ router.get('/*', async (req, res, next) => {
           }
 
           // -> Render view
+          const safePage = redactAuthorFields(page, Boolean(effectivePermissions.authors && effectivePermissions.authors.view))
           res.set('Cache-Control', 'no-cache, no-store, must-revalidate')
           res.render('page', {
-            page,
+            page: safePage,
             sidebar,
             injectCode,
             comments: commentTmpl,
@@ -755,7 +823,7 @@ router.get('/*', async (req, res, next) => {
         res.render('welcome', { locale: pageArgs.locale })
       } else {
         _.set(res.locals, 'pageMeta.title', 'Page Not Found')
-        if (effectivePermissions.pages.write) {
+        if (canWriteDraft && Boolean(pageArgs.path) && !pageHelper.isReservedPath(pageArgs.path)) {
           res.status(404).render('new', { path: pageArgs.path, locale: pageArgs.locale })
         } else {
           res.status(404).render('notfound', { action: 'view' })

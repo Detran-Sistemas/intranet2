@@ -16,8 +16,8 @@
         v-select.mt-5(
           :items=`[
             { value: 'markdown', text: 'Markdown' },
-            { value: 'ckeditor', text: 'Visual Editor' },
-            { value: 'code', text: 'Raw HTML' }
+            { value: 'ckeditor', text: 'Editor Visual' },
+            { value: 'code', text: 'HTML Puro' }
           ]`
           outlined
           dense

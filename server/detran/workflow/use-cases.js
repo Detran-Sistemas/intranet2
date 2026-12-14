@@ -1,13 +1,34 @@
 const _ = require('lodash')
 const stateMachine = require('./state-machine')
 const policiesService = require('./policies')
-const { PermissionDeniedError } = require('./errors')
+const {
+  WorkflowError,
+  PermissionDeniedError,
+  InvalidTransitionError,
+  FourEyesViolationError,
+  ConcurrencyConflictError
+} = require('./errors')
+const { validatePath, normalizePath } = require('./path-validator')
 const DetranWfDraft = require('../../models/detranWfDraft')
 const DetranWfEvent = require('../../models/detranWfEvent')
 const DetranWfComment = require('../../models/detranWfComment')
 const eventsDispatcher = require('./events-dispatcher')
 
 /* global WIKI */
+
+/**
+ * Resolve effective lowercase locale from raw input, falling back to configured WIKI language or 'pt-br'.
+ *
+ * @param {string} [rawLocale]
+ * @returns {string}
+ */
+function resolveEffectiveLocale(rawLocale) {
+  const defaultLocale = String(
+    (typeof WIKI !== 'undefined' && WIKI.config && WIKI.config.lang && WIKI.config.lang.code) || 'pt-br'
+  ).trim().toLowerCase() || 'pt-br'
+  const normalized = String(rawLocale || '').trim().toLowerCase()
+  return normalized || defaultLocale
+}
 
 /**
  * Helper to extract permissions list from user instance, JWT payload, or session groups
@@ -64,9 +85,11 @@ function checkWorkflowAccess(user, requiredPermissions, pageContext = null) {
 
   // 2. Page-level scoping check: verify path accessibility through Wiki.js core auth when context is provided
   if (pageContext && (typeof pageContext.path === 'string') && typeof WIKI !== 'undefined' && WIKI.auth && typeof WIKI.auth.checkAccess === 'function') {
-    // In Wiki.js, group page rules authorize path access via 'read:pages', 'write:pages', or 'manage:pages'.
-    // A user with a valid workflow role (e.g. 'review:pages' or 'approve:pages') is authorized for path P
-    // if their page rules grant them reading/writing access to that path in Wiki.js without an overriding DENY rule.
+    // Enforce independent read:pages access first (matching coreAuth._checkDraftPermission)
+    // so DENY read:pages cannot be bypassed by an ALLOW write:pages / manage:pages rule.
+    if (!WIKI.auth.checkAccess(user, ['read:pages'], pageContext)) {
+      return false
+    }
     const pageRoles = _.uniq([...requiredPermissions, 'read:pages', 'write:pages', 'manage:pages'])
     return Boolean(WIKI.auth.checkAccess(user, pageRoles, pageContext))
   }
@@ -84,6 +107,59 @@ function isSuperAdminUser(user) {
   if (!user || !user.id) return false
   if (Number(user.id) === 1) return true
   return checkWorkflowAccess(user, ['manage:system'])
+}
+
+/**
+ * Check whether user is the author of a draft (by user ID or canonical email)
+ *
+ * @param {Object} draft
+ * @param {Object} user
+ * @returns {boolean}
+ */
+function isDraftAuthor(draft, user) {
+  if (!draft || !user) return false
+  if (draft.authorId && user.id && Number(draft.authorId) === Number(user.id)) {
+    return true
+  }
+  if (draft.authorEmail && user.email) {
+    return String(draft.authorEmail).trim().toLowerCase() === String(user.email).trim().toLowerCase()
+  }
+  return false
+}
+
+/**
+ * Hydrate draft.authorEmail when missing so Four-Eyes validation covers secondary accounts with the same email.
+ */
+async function hydrateDraftAuthorEmail(draft) {
+  if (!draft || draft.authorEmail || !draft.authorId) return draft
+  if (typeof WIKI !== 'undefined' && WIKI.models && WIKI.models.users && typeof WIKI.models.users.query === 'function') {
+    try {
+      const q = WIKI.models.users.query()
+      const author = typeof q.findById === 'function' ? await q.findById(draft.authorId) : null
+      if (author && author.email) {
+        draft.authorEmail = author.email
+      }
+    } catch {
+      // Ignored in minimal test mocks
+    }
+  }
+  return draft
+}
+
+/**
+ * Prevent editors without approval/management rights from bypassing the Detran workflow
+ * by calling core pages.create / pages.update / pages.restore directly when workflow is active.
+ */
+function assertDirectPagePublishAllowed(user, pageContext = null, isPublished = true) {
+  if (!policiesService.isWorkflowEnabled() || isPublished === false) {
+    return true
+  }
+  if (!checkWorkflowAccess(user, ['approve:pages', 'manage:pages', 'manage:system'], pageContext)) {
+    throw new PermissionDeniedError(
+      'Publicação direta bloqueada com o workflow ativo. Salve como rascunho e submeta para revisão/aprovação.'
+    )
+  }
+  return true
 }
 
 // Inject authChecker port into stateMachine (Clean Architecture Dependency Inversion)
@@ -284,10 +360,230 @@ async function formatDraft(draft) {
 }
 
 /**
+ * Check whether user object represents a valid authenticated non-guest user
+ *
+ * @param {Object} user
+ * @returns {boolean}
+ */
+function isAuthenticatedUser(user) {
+  return Boolean(user && user.id && Number(user.id) > 0 && Number(user.id) !== 2)
+}
+
+/**
+ * Find a live page in `pages` matching path and locale (case-insensitive)
+ *
+ * @param {string} targetPath
+ * @param {string} [targetLocale]
+ * @param {number|null} [excludePageId]
+ * @returns {Promise<Object|null>}
+ */
+async function findPublishedPageByPathAndLocale(targetPath, targetLocale = null, excludePageId = null) {
+  if (!targetPath || typeof WIKI === 'undefined' || !WIKI.models || !WIKI.models.pages || typeof WIKI.models.pages.query !== 'function') {
+    return null
+  }
+  try {
+    const pq = WIKI.models.pages.query()
+    if (!pq || (typeof pq.whereRaw !== 'function' && typeof pq.where !== 'function')) {
+      return null
+    }
+    const normPath = String(targetPath).toLowerCase()
+    const rows = typeof pq.whereRaw === 'function' ?
+      await pq.whereRaw('LOWER(path) = ?', [normPath]) :
+      await pq.where({ path: targetPath })
+    if (!Array.isArray(rows) || rows.length === 0) {
+      return null
+    }
+    const normLocale = resolveEffectiveLocale(targetLocale)
+    return rows.find(p => {
+      if (!p) return false
+      if (excludePageId && Number(p.id) === Number(excludePageId)) return false
+      return !p.localeCode || String(p.localeCode).toLowerCase() === normLocale
+    }) || null
+  } catch {
+    return null
+  }
+}
+
+/**
+ * Check path validity, reserved prefix rules, collision with published pages, and resolved policy.
+ */
+async function checkPathAvailabilityUseCase({ path, locale, excludeDraftId, user }) {
+  if (!isAuthenticatedUser(user)) {
+    throw new PermissionDeniedError('Acesso não autenticado. Faça login para continuar.')
+  }
+
+  const validation = validatePath(path)
+  let excludePageId = null
+  let draftLocale = null
+  if (excludeDraftId) {
+    try {
+      const exDraft = await DetranWfDraft.query().findById(excludeDraftId)
+      if (exDraft) {
+        excludePageId = exDraft.pageId ? Number(exDraft.pageId) : null
+        draftLocale = exDraft.locale || null
+      }
+    } catch {
+      // Ignore lookup errors
+    }
+  }
+
+  const effectiveLocale = resolveEffectiveLocale(locale || draftLocale)
+  const resolvedPolicy = validation.valid ?
+    await policiesService.resolvePolicy(validation.normalizedPath) :
+    null
+  const collidingPage = validation.valid ?
+    await findPublishedPageByPathAndLocale(validation.normalizedPath, effectiveLocale, excludePageId) :
+    null
+  const hasCollision = Boolean(collidingPage)
+  const available = Boolean(validation.valid && !validation.isTemporary && !validation.isReserved && !hasCollision)
+
+  let reason = null
+  if (!validation.valid) {
+    reason = validation.reason
+  } else if (validation.isTemporary) {
+    reason = 'Caminho temporário de rascunho; defina um endereço definitivo antes da publicação.'
+  } else if (hasCollision) {
+    reason = 'Já existe uma página publicada neste caminho e idioma.'
+  }
+
+  return {
+    valid: validation.valid,
+    available,
+    isTemporary: validation.isTemporary,
+    isReserved: validation.isReserved,
+    hasCollision,
+    normalizedPath: validation.normalizedPath || null,
+    reason,
+    conflictingPageId: collidingPage ? Number(collidingPage.id) : null,
+    resolvedPolicy
+  }
+}
+
+/**
+ * Shared targetPath governance for setTargetPath, approveStep, and publish.
+ */
+async function applyDraftTargetPath(draft, { targetPath, targetLocale, user, requiredPerms, recordEvent = true }) {
+  const normalizedTarget = normalizePath(targetPath)
+  const effectiveLocale = resolveEffectiveLocale(targetLocale || draft.locale)
+  const pathChanged = normalizedTarget !== draft.path
+  const localeChanged = Boolean(targetLocale && String(targetLocale).trim() && resolveEffectiveLocale(targetLocale) !== resolveEffectiveLocale(draft.locale))
+
+  if (draft.pageId && (pathChanged || localeChanged)) {
+    throw new PermissionDeniedError('Cannot alter path of an already published page')
+  }
+
+  if (
+    draft.state === stateMachine.STATES.PUBLISHED ||
+    draft.state === stateMachine.STATES.ARCHIVED ||
+    draft.state === stateMachine.STATES.PERIODIC_REVIEW
+  ) {
+    throw new InvalidTransitionError(
+      draft.state,
+      'set_target_path',
+      'Não é possível alterar o caminho de um documento já publicado ou arquivado.'
+    )
+  }
+
+  if (!checkWorkflowAccess(user, requiredPerms, { path: draft.path, locale: draft.locale })) {
+    throw new PermissionDeniedError('Permissão insuficiente para alterar o caminho deste rascunho.')
+  }
+
+  const isSuperAdmin = isSuperAdminUser(user)
+  if (isDraftAuthor(draft, user) && !isSuperAdmin) {
+    throw new FourEyesViolationError('O autor não pode definir o caminho final do próprio rascunho (Princípio dos 4 Olhos).')
+  }
+
+  const validation = validatePath(targetPath)
+  if (!validation.valid || validation.isReserved) {
+    throw new WorkflowError(validation.reason || 'Caminho de destino inválido ou reservado.', validation.code || 'INVALID_PATH')
+  }
+  if (validation.isTemporary) {
+    throw new WorkflowError('O caminho de destino não pode ser um endereço temporário (rascunhos/novo-*).', 'TEMPORARY_PATH_NOT_ALLOWED')
+  }
+
+  if (!checkWorkflowAccess(user, requiredPerms, { path: validation.normalizedPath, locale: effectiveLocale })) {
+    throw new PermissionDeniedError('Permissão insuficiente para o caminho de destino informado.')
+  }
+
+  const collidingPage = await findPublishedPageByPathAndLocale(validation.normalizedPath, effectiveLocale, draft.pageId || null)
+  if (collidingPage) {
+    throw new ConcurrencyConflictError(
+      'Já existe uma página publicada no caminho de destino e idioma informados.',
+      { type: 'PATH_TAKEN', conflictingPageId: collidingPage.id, currentHash: collidingPage.hash }
+    )
+  }
+
+  const policy = await policiesService.resolvePolicy(validation.normalizedPath)
+  const shouldPromote = Boolean(policy && policy.approvalLevels === 2 && draft.approvalMode !== '2_levels')
+  const nextApprovalMode = shouldPromote ? '2_levels' : draft.approvalMode
+
+  if (!pathChanged && !localeChanged) {
+    if (shouldPromote) {
+      await draft.$query().patch({ approvalMode: '2_levels' })
+      draft.approvalMode = '2_levels'
+    }
+    return { draft, policy, changed: false, eventId: null }
+  }
+
+  const previousPath = draft.path
+  const previousLocale = draft.locale
+  const patchPayload = {
+    path: validation.normalizedPath,
+    locale: effectiveLocale,
+    approvalMode: nextApprovalMode
+  }
+
+  await draft.$query().patch(patchPayload)
+  Object.assign(draft, patchPayload)
+
+  let eventId = null
+  if (recordEvent && user && user.id && draft.id) {
+    try {
+      const ev = await DetranWfEvent.query().insert({
+        draftId: draft.id,
+        action: 'set_target_path',
+        fromState: draft.state,
+        toState: draft.state,
+        userId: user.id,
+        comment: `Caminho definido de "${previousPath}" (${previousLocale}) para "${validation.normalizedPath}" (${effectiveLocale})`
+      })
+      eventId = ev && ev.id ? ev.id : null
+    } catch {
+      // Fallback if events table unavailable
+    }
+  }
+
+  return { draft, policy, changed: true, eventId }
+}
+
+/**
+ * Set target path use case for new document drafts.
+ */
+async function setTargetPathUseCase({ id, targetPath, targetLocale, user }) {
+  if (!isAuthenticatedUser(user)) {
+    throw new PermissionDeniedError('Acesso não autenticado. Faça login para continuar.')
+  }
+  const draft = await DetranWfDraft.query().findById(id)
+  if (!draft) {
+    throw new Error(`Draft #${id} not found`)
+  }
+  await hydrateDraftAuthorEmail(draft)
+
+  await applyDraftTargetPath(draft, {
+    targetPath,
+    targetLocale,
+    user,
+    requiredPerms: ['review:pages', 'approve:pages', 'manage:pages', 'manage:system']
+  })
+
+  return formatDraft(draft)
+}
+
+/**
  * Submit draft use case: preserves original authorId and transitions draft -> in_review
  */
 async function submitDraftUseCase({ id, approvalMode, comment, user }) {
-  if (!user) {
+  if (!isAuthenticatedUser(user)) {
     throw new PermissionDeniedError('Acesso não autenticado. Faça login para continuar.')
   }
   const draft = await DetranWfDraft.query().findById(id)
@@ -299,11 +595,24 @@ async function submitDraftUseCase({ id, approvalMode, comment, user }) {
     throw new PermissionDeniedError('Permissão insuficiente para submeter rascunho.')
   }
 
+  if (!String(draft.title || '').trim()) {
+    throw new WorkflowError('O título do documento é obrigatório para submeter à revisão.', 'MISSING_TITLE')
+  }
+  if (!String(draft.content || '').trim()) {
+    throw new WorkflowError('O conteúdo do documento não pode estar vazio ao submeter para revisão.', 'MISSING_CONTENT')
+  }
+
+  await hydrateDraftAuthorEmail(draft)
+
+  const policy = await policiesService.resolvePolicy(draft.path)
+  const effectiveApprovalMode = policiesService.normalizeApprovalMode(
+    approvalMode || draft.approvalMode,
+    policy
+  )
   const patchData = {}
-  if (approvalMode) {
-    const policy = await policiesService.resolvePolicy(draft.path)
-    draft.approvalMode = policiesService.normalizeApprovalMode(approvalMode, policy)
-    patchData.approvalMode = draft.approvalMode
+  if (effectiveApprovalMode !== draft.approvalMode) {
+    draft.approvalMode = effectiveApprovalMode
+    patchData.approvalMode = effectiveApprovalMode
   }
   // Preserve original authorId; only populate if draft had no authorId
   if (!draft.authorId && user && user.id) {
@@ -329,7 +638,7 @@ async function submitDraftUseCase({ id, approvalMode, comment, user }) {
  * Request changes use case: enforces strict state (only Superadmin can force from 'draft')
  */
 async function requestChangesUseCase({ id, comment, user }) {
-  if (!user) {
+  if (!isAuthenticatedUser(user)) {
     throw new PermissionDeniedError('Acesso não autenticado. Faça login para continuar.')
   }
   let draft = await DetranWfDraft.query().findById(id)
@@ -340,6 +649,8 @@ async function requestChangesUseCase({ id, comment, user }) {
   if (!checkWorkflowAccess(user, ['review:pages', 'approve:pages', 'manage:pages'], { path: draft.path, locale: draft.locale })) {
     throw new PermissionDeniedError('Permissão de revisor ou aprovador necessária para solicitar ajustes.')
   }
+
+  await hydrateDraftAuthorEmail(draft)
 
   const isSuperAdmin = isSuperAdminUser(user)
   if (draft.state === stateMachine.STATES.DRAFT && isSuperAdmin) {
@@ -366,8 +677,8 @@ async function requestChangesUseCase({ id, comment, user }) {
 /**
  * Approve Step 1 use case: enforces strict state (only Superadmin can force from 'draft'/'changes_requested')
  */
-async function approveStepUseCase({ id, comment, user }) {
-  if (!user) {
+async function approveStepUseCase({ id, comment, targetPath, user }) {
+  if (!isAuthenticatedUser(user)) {
     throw new PermissionDeniedError('Acesso não autenticado. Faça login para continuar.')
   }
   let draft = await DetranWfDraft.query().findById(id)
@@ -379,7 +690,30 @@ async function approveStepUseCase({ id, comment, user }) {
     throw new PermissionDeniedError('Permissão de revisor necessária para aprovar este nível.')
   }
 
+  await hydrateDraftAuthorEmail(draft)
+
   const isSuperAdmin = isSuperAdminUser(user)
+  if (
+    draft.state !== stateMachine.STATES.IN_REVIEW &&
+    !(isSuperAdmin && (draft.state === stateMachine.STATES.DRAFT || draft.state === stateMachine.STATES.CHANGES_REQUESTED))
+  ) {
+    throw new InvalidTransitionError(draft.state, stateMachine.ACTIONS.APPROVE_STEP, 'Can only approve step from in_review')
+  }
+
+  if (typeof targetPath === 'string' && targetPath.trim().length > 0) {
+    await applyDraftTargetPath(draft, {
+      targetPath,
+      user,
+      requiredPerms: ['review:pages', 'approve:pages', 'manage:pages', 'manage:system']
+    })
+  } else {
+    const policy = await policiesService.resolvePolicy(draft.path)
+    if (policy && policy.approvalLevels === 2 && draft.approvalMode !== '2_levels') {
+      await draft.$query().patch({ approvalMode: '2_levels' })
+      draft.approvalMode = '2_levels'
+    }
+  }
+
   if ((draft.state === stateMachine.STATES.DRAFT || draft.state === stateMachine.STATES.CHANGES_REQUESTED) && isSuperAdmin) {
     const subRes = await stateMachine.executeTransition(
       draft,
@@ -405,8 +739,8 @@ async function approveStepUseCase({ id, comment, user }) {
  * Publish use case: enforces strict 2_levels step progression (only Superadmin can fast-track)
  * and executes state transition + page creation/update atomically inside a SQL transaction.
  */
-async function publishDraftUseCase({ id, comment, user }) {
-  if (!user) {
+async function publishDraftUseCase({ id, comment, targetPath, user }) {
+  if (!isAuthenticatedUser(user)) {
     throw new PermissionDeniedError('Acesso não autenticado. Faça login para continuar.')
   }
   let draft = await DetranWfDraft.query().findById(id)
@@ -418,41 +752,91 @@ async function publishDraftUseCase({ id, comment, user }) {
     throw new PermissionDeniedError('Permissão de aprovador necessária para publicar esta página.')
   }
 
-  let livePage = null
-  if (typeof WIKI !== 'undefined' && WIKI.models && WIKI.models.pages && typeof WIKI.models.pages.query === 'function') {
-    try {
-      if (draft.pageId) {
-        const q = WIKI.models.pages.query()
-        livePage = typeof q.findById === 'function' ? await q.findById(draft.pageId) : await q.where({ id: draft.pageId }).first()
-      } else if (draft.path) {
-        livePage = await WIKI.models.pages.query().where({ path: draft.path }).first()
-      }
-      if (livePage) {
-        if (!draft.pageId) {
-          draft.pageId = livePage.id
-        }
-        if (!draft.baseHash && livePage.hash) {
-          draft.baseHash = livePage.hash
-        }
-      }
-    } catch {
-      // Live page query fallback
-    }
-  }
+  await hydrateDraftAuthorEmail(draft)
 
-  const policy = await policiesService.resolvePolicy(draft.path)
   const isSuperAdmin = isSuperAdminUser(user)
+  const hasTargetPath = typeof targetPath === 'string' && targetPath.trim().length > 0
+
+  // When targetPath is NOT supplied, re-evaluate policy and persist 2_levels promotion
+  // before capturing rollbackSnapshot so failed 1-level publish attempts retain 2_levels mode.
+  let policy = await policiesService.resolvePolicy(draft.path)
+  if (!hasTargetPath && policy && policy.approvalLevels === 2 && draft.approvalMode !== '2_levels') {
+    await draft.$query().patch({ approvalMode: '2_levels' })
+    draft.approvalMode = '2_levels'
+  }
 
   // Snapshot original state for atomic rollback if core WIKI.models.pages.createPage/updatePage fails
   const rollbackSnapshot = {
     state: draft.state,
     currentLevel: draft.currentLevel,
     reviewDueDate: draft.reviewDueDate || null,
-    pageId: draft.pageId || null
+    pageId: draft.pageId || null,
+    path: draft.path,
+    locale: draft.locale,
+    approvalMode: draft.approvalMode
   }
   const createdEventIds = []
 
   try {
+    if (hasTargetPath) {
+      if (isDraftAuthor(draft, user) && !isSuperAdmin) {
+        throw new FourEyesViolationError()
+      }
+      if (
+        draft.state === stateMachine.STATES.PUBLISHED ||
+        draft.state === stateMachine.STATES.ARCHIVED ||
+        draft.state === stateMachine.STATES.PERIODIC_REVIEW ||
+        (!isSuperAdmin && (draft.state === stateMachine.STATES.DRAFT || draft.state === stateMachine.STATES.CHANGES_REQUESTED))
+      ) {
+        throw new InvalidTransitionError(draft.state, stateMachine.ACTIONS.PUBLISH, 'Estado inválido para publicação')
+      }
+      const targetRes = await applyDraftTargetPath(draft, {
+        targetPath,
+        user,
+        requiredPerms: ['approve:pages', 'manage:pages', 'manage:system']
+      })
+      policy = targetRes.policy
+      if (targetRes.eventId) {
+        createdEventIds.push(targetRes.eventId)
+      }
+    }
+
+    let livePage = null
+    if (draft.pageId) {
+      if (typeof WIKI !== 'undefined' && WIKI.models && WIKI.models.pages && typeof WIKI.models.pages.query === 'function') {
+        try {
+          const q = WIKI.models.pages.query()
+          livePage = typeof q.findById === 'function' ? await q.findById(draft.pageId) : await q.where({ id: draft.pageId }).first()
+          if (livePage && !draft.baseHash && livePage.hash) {
+            draft.baseHash = livePage.hash
+          }
+        } catch {
+          // Live page query fallback
+        }
+      }
+    } else {
+      const pathValidation = validatePath(draft.path)
+      if (pathValidation.isTemporary) {
+        throw new WorkflowError(
+          'Não é possível publicar em um caminho temporário (rascunhos/novo-*). Defina um endereço definitivo antes da publicação.',
+          'TEMPORARY_PATH_NOT_ALLOWED'
+        )
+      }
+      if (!pathValidation.valid || pathValidation.isReserved) {
+        throw new WorkflowError(
+          pathValidation.reason || 'Caminho inválido ou reservado para publicação.',
+          pathValidation.code || 'INVALID_PATH'
+        )
+      }
+      const collidingPage = await findPublishedPageByPathAndLocale(pathValidation.normalizedPath, draft.locale)
+      if (collidingPage) {
+        throw new ConcurrencyConflictError(
+          'Já existe uma página publicada neste caminho e idioma.',
+          { type: 'PATH_TAKEN', currentHash: collidingPage.hash, conflictingPageId: collidingPage.id }
+        )
+      }
+    }
+
     if ((draft.state === stateMachine.STATES.DRAFT || draft.state === stateMachine.STATES.CHANGES_REQUESTED) && isSuperAdmin) {
       const subRes = await stateMachine.executeTransition(
         draft,
@@ -507,8 +891,10 @@ async function publishDraftUseCase({ id, comment, user }) {
           const pagePatch = {
             title: draft.title,
             content: draft.content,
-            authorId: draft.authorId || user.id,
             updatedAt: new Date().toISOString()
+          }
+          if (livePage && Object.prototype.hasOwnProperty.call(livePage, 'authorId')) {
+            pagePatch.authorId = draft.authorId || user.id
           }
           if (typeof pageQuery.patch === 'function') {
             await pageQuery.patch(pagePatch)
@@ -589,10 +975,17 @@ async function publishDraftUseCase({ id, comment, user }) {
 }
 
 module.exports = {
+  resolveEffectiveLocale,
   checkWorkflowAccess,
   isSuperAdminUser,
+  isDraftAuthor,
+  hydrateDraftAuthorEmail,
+  assertDirectPagePublishAllowed,
+  findPublishedPageByPathAndLocale,
   formatDraftsBatch,
   formatDraft,
+  checkPathAvailabilityUseCase,
+  setTargetPathUseCase,
   submitDraftUseCase,
   requestChangesUseCase,
   approveStepUseCase,

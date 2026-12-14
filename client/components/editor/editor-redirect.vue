@@ -14,8 +14,8 @@
               v-card.pt-2
                 v-card-text
                   .pb-1
-                    .subtitle-2.primary--text When a user reaches this page
-                    .caption.grey--text.text--darken-1 and matches one of these rules...
+                    .subtitle-2.primary--text Quando um usuário acessar esta página
+                    .caption.grey--text.text--darken-1 e atender a uma destas regras...
                   v-timeline(dense)
                     v-slide-x-reverse-transition(group, hide-on-leave)
                       v-timeline-item(
@@ -27,7 +27,7 @@
                           @click=''
                           )
                           v-icon(left) mdi-plus
-                          span Add Conditional Rule
+                          span Adicionar Regra Condicional
                       v-timeline-item(
                         key='cond-none'
                         small
@@ -35,8 +35,8 @@
                         )
                         v-card.grey.lighten-5(flat)
                           v-card-text
-                            .body-2: strong No conditional rule
-                            em Add conditional rules to direct users to a different page based on their group.
+                            .body-2: strong Nenhuma regra condicional
+                            em Adicione regras condicionais para direcionar usuários a outra página conforme o grupo.
                       v-timeline-item(
                         key='cond-rule-1'
                         small
@@ -45,7 +45,7 @@
                         v-card.blue-grey.lighten-5(flat)
                           v-card-text
                             .d-flex.align-center
-                              .body-2: strong User is a member of any of these groups:
+                              .body-2: strong Usuário é membro de qualquer um destes grupos:
                               v-select.ml-3(
                                 color='primary'
                                 :items='groups'
@@ -61,7 +61,7 @@
                                 )
                             v-divider.my-3
                             .d-flex.align-center
-                              .body-2.mr-3 then redirect to
+                              .body-2.mr-3 então redirecionar para
                               v-btn-toggle.mr-3(
                                 v-model='fallbackMode'
                                 mandatory
@@ -69,27 +69,27 @@
                                 borderless
                                 dense
                                 )
-                                v-btn.text-none(value='page') Page
-                                v-btn.text-none(value='url') External URL
+                                v-btn.text-none(value='page') Página
+                                v-btn.text-none(value='url') URL Externa
                               v-btn.mr-3(
                                 v-if='fallbackMode === `page`'
                                 color='primary'
                                 )
                                 v-icon(left) mdi-magnify
-                                span Select Page...
+                                span Selecionar Página...
                               v-text-field(
                                 v-if='fallbackMode === `url`'
-                                label='External URL'
+                                label='URL Externa'
                                 outlined
-                                hint='Required - Title of the API'
+                                hint='Obrigatório - Endereço de destino'
                                 hide-details
                                 v-model='fallbackUrl'
                                 dense
                                 single-line
                               )
                   v-divider.mb-5
-                  .subtitle-2.primary--text Otherwise, redirect to...
-                  .caption.grey--text.text--darken-1.pb-2 This fallback rule is mandatory and used if none of the conditional rules above applies.
+                  .subtitle-2.primary--text Caso contrário, redirecionar para...
+                  .caption.grey--text.text--darken-1.pb-2 Esta regra padrão é obrigatória e será usada se nenhuma regra condicional acima se aplicar.
                   .d-flex.align-center
                     v-btn-toggle.mr-3(
                       v-model='fallbackMode'
@@ -98,19 +98,19 @@
                       borderless
                       dense
                       )
-                      v-btn.text-none(value='page') Page
-                      v-btn.text-none(value='url') External URL
+                      v-btn.text-none(value='page') Página
+                      v-btn.text-none(value='url') URL Externa
                     v-btn.mr-3(
                       v-if='fallbackMode === `page`'
                       color='primary'
                       )
                       v-icon(left) mdi-magnify
-                      span Select Page...
+                      span Selecionar Página...
                     v-text-field(
                       v-if='fallbackMode === `url`'
-                      label='External URL'
+                      label='URL Externa'
                       outlined
-                      hint='Required - Title of the API'
+                      hint='Obrigatório - Endereço de destino'
                       hide-details
                       v-model='fallbackUrl'
                       dense

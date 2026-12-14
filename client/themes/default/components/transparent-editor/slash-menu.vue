@@ -214,16 +214,16 @@ export default {
 }
 
 .slash-cmd-panel {
-  width: 304px;
+  width: 348px;
   max-width: calc(100vw - 24px);
   background: rgba(255, 255, 255, 0.98);
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
   border: 1px solid #e2e8f0;
-  border-radius: 14px;
+  border-radius: 16px;
   box-shadow:
-    0 20px 38px -10px rgba(15, 23, 42, 0.18),
-    0 4px 12px -2px rgba(15, 23, 42, 0.06);
+    0 22px 44px -12px rgba(15, 23, 42, 0.18),
+    0 4px 14px -2px rgba(15, 23, 42, 0.06);
   overflow: hidden;
   user-select: none;
 }
@@ -232,34 +232,34 @@ export default {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 8px 12px;
+  padding: 11px 14px;
   background: #f8fafc;
-  border-bottom: 1px solid #f1f5f9;
+  border-bottom: 1px solid #eef2f6;
 
   &__left {
     display: inline-flex;
     align-items: center;
-    gap: 6px;
+    gap: 8px;
     min-width: 0;
   }
 
   &__title {
     font-size: 11px;
     font-weight: 700;
-    letter-spacing: 0.04em;
+    letter-spacing: 0.05em;
     text-transform: uppercase;
     color: #475569;
   }
 
   &__query {
     font-family: 'JetBrains Mono', 'Fira Code', monospace;
-    font-size: 10.5px;
+    font-size: 11px;
     font-weight: 700;
     color: #15803d;
     background: #dcfce7;
-    padding: 1px 6px;
+    padding: 2px 8px;
     border-radius: 9999px;
-    max-width: 110px;
+    max-width: 120px;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -268,7 +268,7 @@ export default {
   &__keys {
     display: inline-flex;
     align-items: center;
-    gap: 3px;
+    gap: 4px;
     flex-shrink: 0;
   }
 }
@@ -277,24 +277,24 @@ export default {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  min-width: 18px;
-  height: 17px;
-  padding: 0 4px;
-  border-radius: 4px;
+  min-width: 22px;
+  height: 20px;
+  padding: 0 5px;
+  border-radius: 5px;
   background: #ffffff;
   border: 1px solid #e2e8f0;
   box-shadow: 0 1px 0 #e2e8f0;
   font-family: 'JetBrains Mono', 'Fira Code', monospace;
-  font-size: 9.5px;
+  font-size: 10px;
   font-weight: 600;
   color: #64748b;
   line-height: 1;
 }
 
 .slash-cmd-body {
-  max-height: 312px;
+  max-height: 368px;
   overflow-y: auto;
-  padding: 6px;
+  padding: 10px;
 
   &::-webkit-scrollbar {
     width: 6px;
@@ -310,22 +310,22 @@ export default {
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 6px;
-  padding: 18px 12px;
-  font-size: 12px;
+  gap: 8px;
+  padding: 24px 14px;
+  font-size: 12.5px;
   color: #64748b;
 }
 
 .slash-cmd-group {
   & + & {
-    margin-top: 6px;
-    padding-top: 6px;
+    margin-top: 10px;
+    padding-top: 10px;
     border-top: 1px solid #f1f5f9;
   }
 
   &__label {
-    padding: 3px 8px 4px;
-    font-size: 10px;
+    padding: 2px 10px 7px;
+    font-size: 10.5px;
     font-weight: 700;
     letter-spacing: 0.06em;
     text-transform: uppercase;
@@ -336,26 +336,31 @@ export default {
 .slash-cmd-item {
   appearance: none;
   width: 100%;
-  border: none;
+  border: 1px solid transparent;
   background: transparent;
   display: flex;
   align-items: center;
-  gap: 10px;
-  padding: 6px 8px;
-  border-radius: 9px;
+  gap: 12px;
+  padding: 9px 11px;
+  margin-bottom: 3px;
+  border-radius: 10px;
   text-align: left;
   cursor: pointer;
-  transition: background-color 0.12s ease, box-shadow 0.12s ease;
+  transition: background-color 0.14s ease, border-color 0.14s ease, box-shadow 0.14s ease;
+
+  &:last-child {
+    margin-bottom: 0;
+  }
 
   &__icon {
-    width: 28px;
-    height: 28px;
-    border-radius: 7px;
+    width: 34px;
+    height: 34px;
+    border-radius: 9px;
     flex-shrink: 0;
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    border: 1px solid rgba(15, 23, 42, 0.05);
+    border: 1px solid rgba(15, 23, 42, 0.06);
   }
 
   &__content {
@@ -363,20 +368,20 @@ export default {
     min-width: 0;
     display: flex;
     flex-direction: column;
-    gap: 1px;
+    gap: 3px;
   }
 
   &__title {
-    font-size: 12.5px;
+    font-size: 13px;
     font-weight: 600;
     color: #0f172a;
-    line-height: 1.25;
+    line-height: 1.3;
   }
 
   &__subtitle {
-    font-size: 11px;
+    font-size: 11.5px;
     color: #64748b;
-    line-height: 1.25;
+    line-height: 1.35;
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -384,25 +389,30 @@ export default {
 
   &__kbd {
     flex-shrink: 0;
-    padding: 2px 6px;
-    border-radius: 5px;
+    padding: 3px 7px;
+    border-radius: 6px;
     background: #f8fafc;
     border: 1px solid #e2e8f0;
     font-family: 'JetBrains Mono', 'Fira Code', monospace;
-    font-size: 10px;
+    font-size: 10.5px;
     font-weight: 600;
     color: #64748b;
     line-height: 1.2;
-    transition: background-color 0.12s ease, border-color 0.12s ease, color 0.12s ease;
+    transition: background-color 0.14s ease, border-color 0.14s ease, color 0.14s ease;
   }
 
   &.is-selected,
   &:hover {
     background: #f0fdf4;
-    box-shadow: inset 3px 0 0 #16a34a;
+    border-color: #bbf7d0;
+    box-shadow: 0 1px 3px rgba(22, 163, 74, 0.08);
 
     .slash-cmd-item__title {
       color: #14532d;
+    }
+
+    .slash-cmd-item__subtitle {
+      color: #166534;
     }
 
     .slash-cmd-item__kbd {

@@ -139,15 +139,15 @@ export default {
       recentPages: [],
       recentPagesLoading: false,
       recentPagesHeaders: [
-        { text: 'Title', value: 'title' },
-        { text: 'Path', value: 'path' },
-        { text: 'Last Updated', value: 'updatedAt', width: 250 }
+        { text: 'Título', value: 'title' },
+        { text: 'Caminho', value: 'path' },
+        { text: 'Última Atualização', value: 'updatedAt', width: 250 }
       ],
       lastLogins: [],
       lastLoginsLoading: false,
       lastLoginsHeaders: [
-        { text: 'User', value: 'displayName' },
-        { text: 'Last Login', value: 'lastLoginAt', width: 250 }
+        { text: 'Usuário', value: 'displayName' },
+        { text: 'Último Login', value: 'lastLoginAt', width: 250 }
       ]
     }
   },

@@ -3,19 +3,19 @@
     v-toolbar(flat, color='primary', dark, dense)
       .subtitle-1 {{ $t('admin:utilities.contentTitle') }}
     v-card-text
-      .subtitle-1.pb-3.primary--text Rebuild Page Tree
-      .body-2 The virtual structure of your wiki is automatically inferred from all page paths. You can trigger a full rebuild of the tree if some virtual folders are missing or not valid anymore.
+      .subtitle-1.pb-3.primary--text Reconstruir Árvore de Páginas
+      .body-2 A estrutura virtual da intranet é inferida automaticamente a partir dos caminhos das páginas. Você pode reconstruir a árvore completa caso alguma pasta virtual esteja faltando ou desatualizada.
       v-btn(outlined, color='primary', @click='rebuildTree', :disabled='loading').ml-0.mt-3
         v-icon(left) mdi-gesture-double-tap
-        span Proceed
+        span Prosseguir
 
       v-divider.my-5
 
-      .subtitle-1.pb-3.primary--text Rerender All Pages
-      .body-2 All pages will be rendered again. Useful if internal links are broken or the rendering pipeline has changed.
+      .subtitle-1.pb-3.primary--text Re-renderizar Todas as Páginas
+      .body-2 Todas as páginas serão renderizadas novamente. Útil caso links internos estejam quebrados ou o pipeline de renderização tenha mudado.
       v-btn(outlined, color='primary', @click='rerenderPages', :disabled='loading', :loading='isRerendering').ml-0.mt-3
         v-icon(left) mdi-gesture-double-tap
-        span Proceed
+        span Prosseguir
       v-dialog(
         v-model='isRerendering'
         persistent
@@ -29,9 +29,9 @@
               color='#FFF'
               style='margin: 0 auto;'
             )
-            .mt-5.body-1.white--text Rendering all pages...
-            .caption(v-if='renderIndex > 0') Rendering {{renderCurrentPath}}... ({{renderIndex}}/{{renderTotal}}, {{renderProgress}}%)
-            .caption.mt-4 Do not leave this page.
+            .mt-5.body-1.white--text Renderizando todas as páginas...
+            .caption(v-if='renderIndex > 0') Renderizando {{renderCurrentPath}}... ({{renderIndex}}/{{renderTotal}}, {{renderProgress}}%)
+            .caption.mt-4 Não feche nem saia desta página.
             v-progress-linear.mt-5(
               color='white'
               :value='renderProgress'
@@ -42,12 +42,12 @@
 
       v-divider.my-5
 
-      .subtitle-1.pb-3.pl-0.primary--text Migrate all pages to target locale
-      .body-2 If you created content before selecting a different locale and activating the namespacing capabilities, you may want to transfer all content to the base locale.
-      .body-2.red--text: strong This operation is destructive and cannot be reversed! Make sure you have proper backups!
+      .subtitle-1.pb-3.pl-0.primary--text Migrar todas as páginas para o idioma de destino
+      .body-2 Se você criou conteúdo antes de selecionar outro idioma ou ativar namespaces multilíngues, pode transferir todo o conteúdo para o idioma base.
+      .body-2.red--text: strong Esta operação é destrutiva e não pode ser desfeita! Certifique-se de ter backups adequados.
       v-toolbar.radius-7.mt-5(flat, :color='$vuetify.theme.dark ? `grey darken-3-d5` : `grey lighten-4`', height='80')
         v-select(
-          label='Source Locale'
+          label='Idioma de Origem'
           outlined
           hide-details
           :items='locales'
@@ -57,7 +57,7 @@
         )
         v-icon.mx-3(large) mdi-chevron-right-box-outline
         v-select(
-          label='Target Locale'
+          label='Idioma de Destino'
           outlined
           hide-details
           :items='locales'
@@ -65,19 +65,19 @@
           item-value='code'
           v-model='targetLocale'
         )
-      .body-2.mt-5 Pages that are already in the target locale will not be touched. If a page already exists at the target, the source page will not be modified as it would create a conflict. If you want to overwrite the target page, you must first delete it.
+      .body-2.mt-5 Páginas que já estão no idioma de destino não serão alteradas. Se já existir uma página no destino, a origem não será sobrescrita para evitar conflitos.
       v-btn(outlined, color='primary', @click='migrateToLocale', :disabled='loading').ml-0.mt-3
         v-icon(left) mdi-gesture-double-tap
-        span Proceed
+        span Prosseguir
 
       v-divider.my-5
 
-      .subtitle-1.pb-3.pl-0.primary--text Purge Page History
-      .body-2 You may want to purge old history for pages to reduce database usage.
-      .body-2 This operation only affects the database and not any history saved by a storage module (e.g. git version history)
+      .subtitle-1.pb-3.pl-0.primary--text Limpar Histórico de Páginas
+      .body-2 Você pode remover versões antigas do histórico das páginas para reduzir o uso do banco de dados.
+      .body-2 Esta operação afeta apenas o banco de dados e não o histórico salvo por módulos de armazenamento externo (ex: Git).
       v-toolbar.radius-7.mt-5(flat, :color='$vuetify.theme.dark ? `grey darken-3-d5` : `grey lighten-4`', height='80')
         v-select(
-          label='Delete history older than...'
+          label='Excluir histórico anterior a...'
           outlined
           hide-details
           :items='purgeHistoryOptions'
@@ -87,7 +87,7 @@
         )
       v-btn(outlined, color='primary', @click='purgeHistory', :disabled='loading').ml-0.mt-3
         v-icon(left) mdi-gesture-double-tap
-        span Proceed
+        span Prosseguir
 </template>
 
 <script>
@@ -116,14 +116,14 @@ export default {
       targetLocale: '',
       purgeHistorySelection: 'P1Y',
       purgeHistoryOptions: [
-        { key: 'P1D', title: 'Today' },
-        { key: 'P1M', title: '1 month' },
-        { key: 'P3M', title: '3 months' },
-        { key: 'P6M', title: '6 months' },
-        { key: 'P1Y', title: '1 year' },
-        { key: 'P2Y', title: '2 years' },
-        { key: 'P3Y', title: '3 years' },
-        { key: 'P5Y', title: '5 years' }
+        { key: 'P1D', title: 'Hoje' },
+        { key: 'P1M', title: '1 mês' },
+        { key: 'P3M', title: '3 meses' },
+        { key: 'P6M', title: '6 meses' },
+        { key: 'P1Y', title: '1 ano' },
+        { key: 'P2Y', title: '2 anos' },
+        { key: 'P3Y', title: '3 anos' },
+        { key: 'P5Y', title: '5 anos' }
       ]
     }
   },
@@ -147,7 +147,7 @@ export default {
         const resp = _.get(respRaw, 'data.pages.rebuildTree.responseResult', {})
         if (resp.succeeded) {
           this.$store.commit('showNotification', {
-            message: 'Page Tree rebuilt successfully.',
+            message: 'Árvore de páginas reconstruída com sucesso.',
             style: 'success',
             icon: 'check'
           })
@@ -182,7 +182,7 @@ export default {
           fetchPolicy: 'network-only'
         })
         if (_.get(pagesRaw, 'data.pages.list', []).length < 1) {
-          throw new Error('Could not find any page to render!')
+          throw new Error('Nenhuma página encontrada para renderizar!')
         }
 
         this.renderIndex = 0
@@ -218,13 +218,13 @@ export default {
         }
         if (failed > 0) {
           this.$store.commit('showNotification', {
-            message: `Completed with ${failed} pages that failed to render. Check server logs for details.`,
+            message: `Concluído com ${failed} página(s) que falharam na renderização. Consulte os logs do servidor para detalhes.`,
             style: 'error',
             icon: 'alert'
           })
         } else {
           this.$store.commit('showNotification', {
-            message: 'All pages have been rendered successfully.',
+            message: 'Todas as páginas foram renderizadas com sucesso.',
             style: 'success',
             icon: 'check'
           })
@@ -252,7 +252,7 @@ export default {
         const resp = _.get(respRaw, 'data.pages.migrateToLocale.responseResult', {})
         if (resp.succeeded) {
           this.$store.commit('showNotification', {
-            message: `Migrated ${_.get(respRaw, 'data.pages.migrateToLocale.count', 0)} page(s) to target locale successfully.`,
+            message: `${_.get(respRaw, 'data.pages.migrateToLocale.count', 0)} página(s) migrada(s) para o idioma de destino com sucesso.`,
             style: 'success',
             icon: 'check'
           })
@@ -295,7 +295,7 @@ export default {
         const resp = _.get(respRaw, 'data.pages.purgeHistory.responseResult', {})
         if (resp.succeeded) {
           this.$store.commit('showNotification', {
-            message: `Purged history successfully.`,
+            message: `Histórico limpo com sucesso.`,
             style: 'success',
             icon: 'check'
           })

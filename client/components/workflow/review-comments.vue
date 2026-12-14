@@ -5,7 +5,7 @@
       .detran-rc-header__top
         .detran-rc-header__left
           v-icon(size='18' color='#15803d') mdi-message-text-outline
-          h2.detran-rc-header__title Revisão &amp; Comentários
+          h2.detran-rc-header__title Conversas &amp; Sugestões
         span.detran-rc-badge(
           :class='totalPendingCount > 0 ? "is-amber" : "is-emerald"'
         )
@@ -13,7 +13,7 @@
             span.detran-rc-badge__count {{ totalPendingCount }}
             span.detran-rc-badge__label {{ totalPendingCount === 1 ? 'pendente' : 'pendentes' }}
           template(v-else)
-            span.detran-rc-badge__done ✓ Tudo revisado
+            span.detran-rc-badge__done ✓ Tudo alinhado
 
       //- Abas de Filtro (Seção 2.1: Todas | Pendentes | Resolvidas)
       .detran-rc-tabs(role='tablist' aria-label='Filtro de anotações e sugestões')
@@ -101,7 +101,7 @@
       @click='openGeneralComposer'
     )
       v-icon(size='15' color='#15803d') mdi-plus-circle-outline
-      span Adicionar observação ou selecione um trecho na folha
+      span Adicionar comentário ou selecione um trecho na folha
 
     //- Lista de Cartões de Decisão Estilo Google Docs (Sugestões de Diff + Comentários)
     .detran-rc-list(ref='cardsContainer')
@@ -421,7 +421,7 @@ export default {
     emptyStateTitle () {
       if (this.filterMode === 'resolved') return 'Nenhuma alteração resolvida'
       if (this.filterMode === 'pending') {
-        return this.allItems.length > 0 ? 'Nenhuma pendência neste momento!' : 'Tudo revisado por aqui!'
+        return this.allItems.length > 0 ? 'Nenhuma pendência neste momento!' : 'Tudo revisado e alinhado por aqui!'
       }
       return 'Nenhuma anotação registrada'
     },
@@ -432,7 +432,7 @@ export default {
       if (this.filterMode === 'pending' && this.allItems.length > 0) {
         return `Todas as ${this.totalResolvedCount} alterações deste documento já foram analisadas.`
       }
-      return 'Nenhuma alteração ou comentário neste filtro. Selecione qualquer trecho na folha ao lado para comentar ou sugerir redação.'
+      return 'Nenhuma sugestão ou comentário neste filtro. Selecione qualquer trecho na folha ao lado para deixar uma dica ou sugerir um ajuste.'
     }
   },
   watch: {
@@ -631,6 +631,10 @@ export default {
       if (!this.canDecideItem(item)) return
       this.$delete(this.localReviewedTimestamps, item.id)
       if (item.rawCommentId) {
+        if (item.type === 'redaction' && item.status === 'accepted') {
+          /* eslint-disable-next-line vue/custom-event-name-casing */
+          this.$emit('redaction-decision', { item, decision: 'pending' })
+        }
         await this.setCommentResolved(item.rawCommentId, false, 'pending')
       } else {
         /* eslint-disable-next-line vue/custom-event-name-casing */

@@ -94,8 +94,44 @@ function sanitizeSvgMarkup (rawSvg = '') {
   return cleaned
 }
 
+function decodeBase64Chunk (chunk = '') {
+  const clean = String(chunk || '').replace(/\s+/g, '')
+  if (!clean) return ''
+  try {
+    if (typeof Buffer !== 'undefined') {
+      return Buffer.from(clean, 'base64').toString('utf8')
+    }
+    if (typeof atob === 'function') {
+      const padded = clean.length % 4 === 0 ? clean : clean + '='.repeat(4 - (clean.length % 4))
+      const binary = atob(padded)
+      try {
+        return decodeURIComponent(escape(binary))
+      } catch (e) {
+        return binary
+      }
+    }
+  } catch (err) {
+    return ''
+  }
+  return ''
+}
+
+function isDecodedSvgIntact (svg = '') {
+  if (!svg || !/<svg[\s>]/i.test(svg) || !/<\/svg\s*>/i.test(svg)) return false
+  // Garbled Base64 alignment produces control characters or replacement chars
+  for (let i = 0; i < svg.length; i++) {
+    const code = svg.charCodeAt(i)
+    if (code === 0xFFFD || (code < 0x20 && code !== 0x09 && code !== 0x0A && code !== 0x0D)) {
+      return false
+    }
+  }
+  return true
+}
+
 /**
  * Decodifica e sanitiza diagrama SVG armazenado em Base64 (ou SVG direto) dentro de blocos ```diagram.
+ * Suporta payloads Base64 segmentados em múltiplas linhas com desalinhamento de padding entre chunks
+ * (ex: tag <svg ...> interrompida antes de PGRlZnMvPjxn...).
  *
  * @param {string} b64
  * @returns {string}
@@ -109,24 +145,51 @@ function decodeDiagramBase64Svg (b64 = '') {
   if (/^<svg[\s>]/i.test(unquoted)) {
     return sanitizeSvgMarkup(unquoted)
   }
-  const cleanB64 = unquoted.replace(/\s+/g, '')
-  if (!cleanB64) return ''
-  let decoded = ''
-  try {
-    if (typeof Buffer !== 'undefined') {
-      decoded = Buffer.from(cleanB64, 'base64').toString('utf8')
-    } else if (typeof atob === 'function') {
-      const binary = atob(cleanB64)
-      try {
-        decoded = decodeURIComponent(escape(binary))
-      } catch (e) {
-        decoded = binary
+
+  // Tentativa 1: decodificação contígua padrão
+  const contiguousDecoded = decodeBase64Chunk(unquoted)
+  if (isDecodedSvgIntact(contiguousDecoded)) {
+    return sanitizeSvgMarkup(contiguousDecoded)
+  }
+
+  // Tentativa 2: decodificação por segmentos (linhas separadas ou marcador PGRlZn / <defs)
+  const rawSegments = unquoted
+    .split(/\n+/)
+    .map(s => s.trim())
+    .filter(Boolean)
+
+  if (rawSegments.length > 1) {
+    let assembled = ''
+    for (let i = 0; i < rawSegments.length; i++) {
+      const partDecoded = decodeBase64Chunk(rawSegments[i])
+      if (!partDecoded) continue
+      if (assembled && /<svg\b[^>]*$/i.test(assembled) && !/>$/.test(assembled.trim()) && /^\s*</.test(partDecoded)) {
+        assembled = `${assembled}>${partDecoded}`
+      } else {
+        assembled += partDecoded
       }
     }
-  } catch (err) {
-    return ''
+    if (isDecodedSvgIntact(assembled)) {
+      return sanitizeSvgMarkup(assembled)
+    }
   }
-  return sanitizeSvgMarkup(decoded)
+
+  // Tentativa 3: fallback se o payload contíguo tiver PGRlZn (início de <defs) desalinhado sem quebra de linha
+  const defsIdx = unquoted.indexOf('PGRlZn')
+  if (defsIdx > 0) {
+    const headDecoded = decodeBase64Chunk(unquoted.slice(0, defsIdx))
+    const tailDecoded = decodeBase64Chunk(unquoted.slice(defsIdx))
+    if (headDecoded && tailDecoded) {
+      const joined = (/<svg\b[^>]*$/i.test(headDecoded) && !/>$/.test(headDecoded.trim()) && /^\s*</.test(tailDecoded)) ?
+        `${headDecoded}>${tailDecoded}` :
+        `${headDecoded}${tailDecoded}`
+      if (isDecodedSvgIntact(joined)) {
+        return sanitizeSvgMarkup(joined)
+      }
+    }
+  }
+
+  return sanitizeSvgMarkup(contiguousDecoded)
 }
 
 /**

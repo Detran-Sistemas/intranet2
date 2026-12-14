@@ -6,7 +6,7 @@
         color='orange darken-2'
         outlined
         icon='mdi-lock-outline'
-        ) This group has access to everything.
+        ) Este grupo tem acesso a tudo.
     template(v-else)
       v-card-title(:class='$vuetify.theme.dark ? `grey darken-3-d5` : ``')
         v-alert.radius-7.caption(
@@ -14,11 +14,11 @@
           color='grey'
           outlined
           icon='mdi-information'
-          ) You must enable global content permissions (under Permissions tab) for page rules to have any effect.
+          ) Você precisa ativar as permissões globais de conteúdo (na aba Permissões) para que as regras de página tenham efeito.
         v-spacer
         v-btn.mx-2(depressed, color='primary', @click='addRule')
           v-icon(left) mdi-plus
-          | Add Rule
+          | Adicionar Regra
         v-menu(
           right
           offset-y
@@ -31,26 +31,26 @@
             v-list-item(@click='comingSoon')
               v-list-item-avatar
                 v-icon mdi-application-import
-              v-list-item-title Load Preset
+              v-list-item-title Carregar Predefinição
             v-divider
             v-list-item(@click='comingSoon')
               v-list-item-avatar
                 v-icon mdi-application-export
-              v-list-item-title Save As Preset
+              v-list-item-title Salvar como Predefinição
             v-divider
             v-list-item(@click='comingSoon')
               v-list-item-avatar
                 v-icon mdi-cloud-upload
-              v-list-item-title Import Rules
+              v-list-item-title Importar Regras
             v-divider
             v-list-item(@click='comingSoon')
               v-list-item-avatar
                 v-icon mdi-cloud-download
-              v-list-item-title Export Rules
+              v-list-item-title Exportar Regras
       v-card-text(:class='$vuetify.theme.dark ? `grey darken-4-l5` : `white`')
         .rules
           .caption(v-if='group.pageRules.length === 0')
-            em(:class='$vuetify.theme.dark ? `grey--text` : `blue-grey--text`') This group has no page rules yet.
+            em(:class='$vuetify.theme.dark ? `grey--text` : `blue-grey--text`') Este grupo ainda não possui regras de página.
           .rule(v-for='rule of group.pageRules', :key='rule.id')
             v-btn.ma-0.radius-4.rule-deny-btn(
               solo
@@ -66,7 +66,7 @@
               solo
               :items='roles'
               v-model='rule.roles'
-              placeholder='Select Role(s)...'
+              placeholder='Selecionar Permissão(ões)...'
               hide-details
               multiple
               chips
@@ -80,7 +80,7 @@
               )
               template(slot='selection', slot-scope='{ item, index }')
                 v-chip.white--text.ml-0(v-if='index <= 1', small, label, :color='rule.deny ? `red` : `green`').caption {{ item.value }}
-                v-chip.white--text.ml-0(v-if='index === 2', small, label, :color='rule.deny ? `red lighten-2` : `green lighten-2`').caption + {{ rule.roles.length - 2 }} more
+                v-chip.white--text.ml-0(v-if='index === 2', small, label, :color='rule.deny ? `red lighten-2` : `green lighten-2`').caption + {{ rule.roles.length - 2 }} mais
               template(slot='item', slot-scope='props')
                 v-list-item-action(style='min-width: 30px;')
                   v-checkbox(
@@ -98,7 +98,7 @@
               solo
               :items='matches'
               v-model='rule.match'
-              placeholder='Match...'
+              placeholder='Correspondência...'
               hide-details
               height='48px'
               style='flex: 0 1 250px;'
@@ -117,7 +117,7 @@
               solo
               :items='locales'
               v-model='rule.locales'
-              placeholder='Any Locale'
+              placeholder='Qualquer Idioma'
               item-value='code'
               item-text='name'
               multiple
@@ -129,7 +129,7 @@
               )
               template(slot='selection', slot-scope='{ item, index }')
                 v-chip.white--text.ml-0(v-if='rule.locales.length === 1', small, label, :color='rule.deny ? `red` : `green`').caption {{ item.code.toUpperCase() }}
-                v-chip.white--text.ml-0(v-else-if='index === 0', small, label, :color='rule.deny ? `red` : `green`').caption {{ rule.locales.length }} locales
+                v-chip.white--text.ml-0(v-else-if='index === 0', small, label, :color='rule.deny ? `red` : `green`').caption {{ rule.locales.length }} idiomas
               v-list-item(slot='prepend-item', @click='rule.locales = []')
                 v-list-item-action(style='min-width: 30px;')
                   v-checkbox(
@@ -140,7 +140,7 @@
                   )
                 v-icon.mr-2(:color='rule.deny ? `red` : `green`') mdi-earth
                 v-list-item-content
-                  v-list-item-title.body-2 Any Locale
+                  v-list-item-title.body-2 Qualquer Idioma
               v-divider(slot='prepend-item')
               template(slot='item', slot-scope='props')
                 v-list-item-action(style='min-width: 30px;')
@@ -158,9 +158,9 @@
             v-text-field(
               solo
               v-model='rule.path'
-              label='Path'
+              label='Caminho'
               :prefix='(rule.match !== `END` && rule.match !== `TAG`) ? `/` : null'
-              :placeholder='rule.match === `REGEX` ? `Regular Expression` : rule.match === `TAG` ? `Tag` : `Path`'
+              :placeholder='rule.match === `REGEX` ? `Expressão Regular` : rule.match === `TAG` ? `Etiqueta (Tag)` : `Caminho`'
               :suffix='rule.match === `REGEX` ? `/` : null'
               hide-details
               :color='$vuetify.theme.dark ? `grey` : `blue-grey`'
@@ -170,28 +170,28 @@
               v-icon(:color='$vuetify.theme.dark ? `grey` : `blue-grey`') mdi-close
 
         v-divider.mt-3
-        .overline.py-3 Rules Order
-        .body-2.pl-3 Rules are applied in order of path specificity. A more precise path will always override a less defined path.
-        .body-2.pl-5 For example, #[span.teal--text /geography/countries] will override #[span.teal--text /geography].
-        .body-2.pl-3.pt-2 When 2 rules have the same specificity, the priority is given from lowest to highest as follows:
+        .overline.py-3 Ordem das Regras
+        .body-2.pl-3 As regras são aplicadas pela especificidade do caminho. Um caminho mais específico sempre sobrescreve um caminho mais amplo.
+        .body-2.pl-5 Por exemplo, #[span.teal--text /geografia/paises] sobrescreve #[span.teal--text /geografia].
+        .body-2.pl-3.pt-2 Quando duas regras possuem a mesma especificidade, a prioridade segue da menor para a maior:
         .body-2.pl-3.pt-1
           ul
             li
-              strong Path Starts With...
-              em.caption.pl-1 (lowest)
+              strong Caminho começa com...
+              em.caption.pl-1 (menor)
             li
-              strong Path Ends With...
+              strong Caminho termina com...
             li
-              strong Path Matches Regex...
+              strong Caminho corresponde à Regex...
             li
-              strong Tag Matches...
+              strong Tag corresponde a...
             li
-              strong Path Is Exactly...
-              em.caption.pl-1 (highest)
-        .body-2.pl-3.pt-2 When 2 rules have the same path specificity AND the same match type, #[strong.red--text DENY] will always override an #[strong.green--text ALLOW] rule.
+              strong Caminho é exatamente...
+              em.caption.pl-1 (maior)
+        .body-2.pl-3.pt-2 Quando duas regras têm a mesma especificidade E o mesmo tipo de correspondência, #[strong.red--text NEGAR] sempre prevalece sobre #[strong.green--text PERMITIR].
         v-divider.mt-3
-        .overline.py-3 Regular Expressions
-        span Expressions that are deemed unsafe or could result in exponential time processing will be rejected upon saving.
+        .overline.py-3 Expressões Regulares
+        span Expressões consideradas inseguras ou que possam causar processamento exponencial serão rejeitadas ao salvar.
 
 </template>
 
@@ -213,30 +213,31 @@ export default {
   data() {
     return {
       roles: [
-        { text: 'Read Pages', value: 'read:pages', icon: 'mdi-file-eye-outline' },
-        { text: 'Create + Edit Pages', value: 'write:pages', icon: 'mdi-file-plus-outline' },
-        { text: 'Create / Edit Drafts', value: 'write:drafts', icon: 'mdi-file-document-edit-outline' },
-        { text: 'Review Drafts & Request Changes', value: 'review:pages', icon: 'mdi-comment-check-outline' },
-        { text: 'Approve & Publish Pages', value: 'approve:pages', icon: 'mdi-check-decagram' },
-        { text: 'Rename / Move Pages', value: 'manage:pages', icon: 'mdi-file-document-edit-outline' },
-        { text: 'Delete Pages', value: 'delete:pages', icon: 'mdi-file-remove-outline' },
-        { text: 'View Pages Source', value: 'read:source', icon: 'mdi-code-tags' },
-        { text: 'View Pages History', value: 'read:history', icon: 'mdi-history' },
-        { text: 'Read / Use Assets', value: 'read:assets', icon: 'mdi-image-search-outline' },
-        { text: 'Upload Assets', value: 'write:assets', icon: 'mdi-image-plus' },
-        { text: 'Edit + Delete Assets', value: 'manage:assets', icon: 'mdi-image-size-select-large' },
-        { text: 'Edit Scripts', value: 'write:scripts', icon: 'mdi-language-javascript' },
-        { text: 'Edit Styles', value: 'write:styles', icon: 'mdi-language-css3' },
-        { text: 'Read Comments', value: 'read:comments', icon: 'mdi-comment-search-outline' },
-        { text: 'Create Comments', value: 'write:comments', icon: 'mdi-comment-plus-outline' },
-        { text: 'Edit + Delete Comments', value: 'manage:comments', icon: 'mdi-comment-remove-outline' }
+        { text: 'Ler Páginas', value: 'read:pages', icon: 'mdi-file-eye-outline' },
+        { text: 'Criar + Editar Páginas', value: 'write:pages', icon: 'mdi-file-plus-outline' },
+        { text: 'Criar / Editar Rascunhos', value: 'write:drafts', icon: 'mdi-file-document-edit-outline' },
+        { text: 'Revisar Rascunhos e Solicitar Ajustes', value: 'review:pages', icon: 'mdi-comment-check-outline' },
+        { text: 'Aprovar e Publicar Páginas', value: 'approve:pages', icon: 'mdi-check-decagram' },
+        { text: 'Publicar Comunicados', value: 'publish:comunicados', icon: 'mdi-bullhorn-outline' },
+        { text: 'Renomear / Mover Páginas', value: 'manage:pages', icon: 'mdi-file-document-edit-outline' },
+        { text: 'Excluir Páginas', value: 'delete:pages', icon: 'mdi-file-remove-outline' },
+        { text: 'Visualizar Código-Fonte das Páginas', value: 'read:source', icon: 'mdi-code-tags' },
+        { text: 'Visualizar Histórico das Páginas', value: 'read:history', icon: 'mdi-history' },
+        { text: 'Ver / Usar Arquivos e Imagens', value: 'read:assets', icon: 'mdi-image-search-outline' },
+        { text: 'Enviar Arquivos e Imagens', value: 'write:assets', icon: 'mdi-image-plus' },
+        { text: 'Editar + Excluir Arquivos e Imagens', value: 'manage:assets', icon: 'mdi-image-size-select-large' },
+        { text: 'Editar Scripts', value: 'write:scripts', icon: 'mdi-language-javascript' },
+        { text: 'Editar Estilos (CSS)', value: 'write:styles', icon: 'mdi-language-css3' },
+        { text: 'Ler Comentários', value: 'read:comments', icon: 'mdi-comment-search-outline' },
+        { text: 'Criar Comentários', value: 'write:comments', icon: 'mdi-comment-plus-outline' },
+        { text: 'Editar + Excluir Comentários', value: 'manage:comments', icon: 'mdi-comment-remove-outline' }
       ],
       matches: [
-        { text: 'Path Starts With...', value: 'START', icon: '/...' },
-        { text: 'Path is Exactly...', value: 'EXACT', icon: '=' },
-        { text: 'Path Ends With...', value: 'END', icon: '.../' },
-        { text: 'Path Matches Regex...', value: 'REGEX', icon: '$.*' },
-        { text: 'Tag Matches...', value: 'TAG', icon: 'T' }
+        { text: 'Caminho começa com...', value: 'START', icon: '/...' },
+        { text: 'Caminho é exatamente...', value: 'EXACT', icon: '=' },
+        { text: 'Caminho termina com...', value: 'END', icon: '.../' },
+        { text: 'Caminho corresponde à Regex...', value: 'REGEX', icon: '$.*' },
+        { text: 'Tag corresponde a...', value: 'TAG', icon: 'T' }
       ]
     }
   },
@@ -264,7 +265,7 @@ export default {
     comingSoon() {
       this.$store.commit('showNotification', {
         style: 'indigo',
-        message: `Coming soon...`,
+        message: `Em breve...`,
         icon: 'directions_boat'
       })
     },

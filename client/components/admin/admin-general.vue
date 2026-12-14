@@ -119,7 +119,7 @@
             v-flex(lg6 xs12)
               v-card.animated.fadeInUp.wait-p4s
                 v-toolbar(color='indigo', dark, dense, flat)
-                  v-toolbar-title.subtitle-1 Features
+                  v-toolbar-title.subtitle-1 Recursos
                 v-card-text
                   //- v-switch(
                   //-   inset
@@ -155,11 +155,11 @@
                   //- v-divider.mt-3
                   v-switch.mt-0(
                     inset
-                    label='Comments'
+                    label='Comentários'
                     color='indigo'
                     v-model='config.featurePageComments'
                     persistent-hint
-                    hint='Allow users to leave comments on pages.'
+                    hint='Permitir que os usuários deixem comentários nas páginas.'
                     )
 
                   //- v-divider.mt-3
@@ -175,7 +175,7 @@
 
               v-card.mt-5.animated.fadeInUp.wait-p6s
                 v-toolbar(color='primary', dark, dense, flat)
-                  v-toolbar-title.subtitle-1 URL Handling
+                  v-toolbar-title.subtitle-1 Tratamento de URLs
                 v-card-text
                   v-text-field(
                     outlined
@@ -306,10 +306,10 @@ export default {
         editMenuExternalUrl: ''
       },
       metaRobots: [
-        { text: 'Index', value: 'index' },
-        { text: 'Follow', value: 'follow' },
-        { text: 'No Index', value: 'noindex' },
-        { text: 'No Follow', value: 'nofollow' }
+        { text: 'Indexar (Index)', value: 'index' },
+        { text: 'Seguir Links (Follow)', value: 'follow' },
+        { text: 'Não Indexar (No Index)', value: 'noindex' },
+        { text: 'Não Seguir Links (No Follow)', value: 'nofollow' }
       ]
     }
   },

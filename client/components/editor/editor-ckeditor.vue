@@ -67,7 +67,7 @@ export default {
 
     this.editor = await DecoupledEditor.create(this.$refs.editor, {
       language: this.locale,
-      placeholder: 'Type the page content here',
+      placeholder: 'Digite o conteúdo da página aqui',
       disableNativeSpellChecker: false,
       // TODO: Mention autocomplete
       //

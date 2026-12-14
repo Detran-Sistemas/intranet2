@@ -52,7 +52,7 @@
         v-divider(vertical)
         v-col.px-4.py-2
           i18next.grey--text.text--darken-2(tag='em', path='editor:conflict.rightPanelInfo')
-            strong(place='authorName') {{latest.authorName}}
+            strong(place='authorName') {{ latest.authorName || 'outro servidor' }}
             span(place='date', :title='$options.filters.moment(latest.updatedAt, `LLL`)') {{ latest.updatedAt | moment('from') }}
       v-row.grey.lighten-3.grey--text.text--darken-3(no-gutters)
         v-col.pa-4
@@ -181,7 +181,7 @@ export default {
 
     if (!resp) {
       return this.$store.commit('showNotification', {
-        message: 'Failed to fetch latest version.',
+        message: 'Falha ao buscar a versão mais recente.',
         style: 'warning',
         icon: 'warning'
       })

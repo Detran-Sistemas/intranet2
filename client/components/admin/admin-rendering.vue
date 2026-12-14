@@ -80,7 +80,7 @@
             v-switch(
               dark
               color='white'
-              label='Enabled'
+              label='Ativo'
               v-model='currentRenderer.isEnabled'
               hide-details
               inset
@@ -88,10 +88,10 @@
           v-card-info(color='blue')
             div
               div {{currentRenderer.description}}
-              span.caption: a(href='https://docs.requarks.io/en/rendering', target='_blank') Documentation
+              span.caption: a(href='https://docs.requarks.io/en/rendering', target='_blank') Documentação
           v-card-text.pb-4.pl-4
-            .overline.mb-5 Rendering Module Configuration
-            .body-2.ml-3(v-if='!currentRenderer.config || currentRenderer.config.length < 1'): em This rendering module has no configuration options you can modify.
+            .overline.mb-5 Configuração do Módulo de Renderização
+            .body-2.ml-3(v-if='!currentRenderer.config || currentRenderer.config.length < 1'): em Este módulo de renderização não possui opções configuráveis.
             template(v-else, v-for='(cfg, idx) in currentRenderer.config')
               v-select(
                 v-if='cfg.value.type === "string" && cfg.value.enum'
@@ -129,7 +129,7 @@
               v-divider.my-5(v-if='idx < currentRenderer.config.length - 1')
           v-card-chin
             v-spacer
-            .caption.pr-3.grey--text Module: {{ currentRenderer.key }}
+            .caption.pr-3.grey--text Módulo: {{ currentRenderer.key }}
 </template>
 
 <script>
@@ -171,7 +171,7 @@ export default {
     async refresh () {
       await this.$apollo.queries.renderers.refetch()
       this.$store.commit('showNotification', {
-        message: 'Rendering active configuration has been reloaded.',
+        message: 'Configuração ativa de renderização recarregada.',
         style: 'success',
         icon: 'cached'
       })
@@ -192,7 +192,7 @@ export default {
         }
       })
       this.$store.commit('showNotification', {
-        message: 'Rendering configuration saved successfully.',
+        message: 'Configuração de renderização salva com sucesso.',
         style: 'success',
         icon: 'check'
       })
