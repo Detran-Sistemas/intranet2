@@ -14,6 +14,8 @@
           //- v-btn.animated.fadeInDown(outlined, color='primary', disabled).mr-0
           //-   v-icon(left) mdi-earth
           //-   span {{$t('profile:viewPublicProfile')}}
+      v-flex(xs12)
+        detran-profile-customization(ref='detranCustomization', @profile-synced='onDetranProfileSynced')
       v-flex(lg6 xs12)
         v-card.animated.fadeInUp
           v-toolbar(color='blue-grey', dark, dense, flat)
@@ -352,6 +354,8 @@ import Cookies from 'js-cookie'
 import validate from 'validate.js'
 
 import PasswordStrength from '../common/password-strength.vue'
+import DetranProfileCustomization from './detran-profile-customization.vue'
+import { getUserInitials } from '../../helpers/detran-profile'
 
 /* global WIKI, siteConfig */
 
@@ -360,7 +364,8 @@ export default {
     namespaces: ['profile', 'auth']
   },
   components: {
-    PasswordStrength
+    PasswordStrength,
+    DetranProfileCustomization
   },
   data() {
     return {
@@ -672,14 +677,9 @@ export default {
           url: this.pictureUrl
         }
       } else {
-        const nameParts = this.user.name.toUpperCase().split(' ')
-        let initials = _.head(nameParts).charAt(0)
-        if (nameParts.length > 1) {
-          initials += _.last(nameParts).charAt(0)
-        }
         return {
           kind: 'initials',
-          initials
+          initials: getUserInitials(this.user.name, 'U')
         }
       }
     }
@@ -722,6 +722,15 @@ export default {
         }, 200)
       })
     },
+    onDetranProfileSynced (extProfile) {
+      if (!extProfile) return
+      if (extProfile.jobTitle !== undefined && extProfile.jobTitle !== null) {
+        this.user.jobTitle = extProfile.jobTitle
+      }
+      if (extProfile.department !== undefined && extProfile.department !== null) {
+        this.user.location = extProfile.department
+      }
+    },
     /**
      * Save User Profile
      */
@@ -730,6 +739,15 @@ export default {
       this.$store.commit(`loadingStart`, 'profile-save')
 
       try {
+        if (this.$refs.detranCustomization && typeof this.$refs.detranCustomization.saveIfDirty === 'function') {
+          const customOk = await this.$refs.detranCustomization.saveIfDirty()
+          if (!customOk) {
+            this.$store.commit(`loadingStop`, 'profile-save')
+            this.saveLoading = false
+            return
+          }
+        }
+
         const respRaw = await this.$apollo.mutate({
           mutation: gql`
             mutation ($name: String!, $location: String!, $jobTitle: String!, $timezone: String!, $dateFormat: String!, $appearance: String!) {

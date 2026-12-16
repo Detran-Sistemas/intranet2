@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" role="img" aria-label="Avatar Esmeralda">
+  <defs>
+    <linearGradient id="bg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#33a65b"/>
+      <stop offset="100%" stop-color="#164828"/>
+    </linearGradient>
+  </defs>
+  <rect width="128" height="128" rx="64" fill="url(#bg)"/>
+  <circle cx="96" cy="28" r="24" fill="#94dbab" opacity="0.2"/>
+  <circle cx="64" cy="48" r="21" fill="#ffffff" opacity="0.95"/>
+  <path d="M28 112c3-24 18-35 36-35s33 11 36 35z" fill="#ffffff" opacity="0.92"/>
+  <path d="M51 82l13 12 13-12" fill="none" stroke="#288b4a" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

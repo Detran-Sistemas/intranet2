@@ -3,6 +3,7 @@ const { createApolloFetch } = require('apollo-fetch')
 const { v4: uuid } = require('uuid')
 const os = require('os')
 const fs = require('fs-extra')
+const { logDiagnosticError, logUserActivity } = require('../helpers/user-activity-logger')
 
 /* global WIKI */
 
@@ -16,11 +17,21 @@ module.exports = {
       this.sendInstanceEvent('STARTUP')
     }
   },
-  sendError(err) {
-    // TODO
+  sendError(err, meta = {}) {
+    logDiagnosticError(err, {
+      event: meta.event || 'UNHANDLED_SERVER_ERROR',
+      severity: meta.severity || 'error',
+      ...meta
+    })
   },
-  sendEvent(eventCategory, eventAction, eventLabel) {
-    // TODO
+  sendEvent(eventCategory, eventAction, eventLabel, meta = {}) {
+    logUserActivity({
+      event: meta.event || `${String(eventCategory || 'SYSTEM').toUpperCase()}_${String(eventAction || 'EVENT').toUpperCase()}`,
+      category: eventCategory || 'system',
+      action: eventAction || 'event',
+      target: eventLabel || null,
+      ...meta
+    })
   },
   async sendInstanceEvent(eventType) {
     if (WIKI.devMode || !this.enabled) { return }

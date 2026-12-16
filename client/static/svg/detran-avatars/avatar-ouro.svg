@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" role="img" aria-label="Avatar Ouro">
+  <defs>
+    <linearGradient id="bg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#f59e0b"/>
+      <stop offset="100%" stop-color="#b45309"/>
+    </linearGradient>
+  </defs>
+  <rect width="128" height="128" rx="64" fill="url(#bg)"/>
+  <circle cx="30" cy="96" r="26" fill="#fef3c7" opacity="0.22"/>
+  <circle cx="64" cy="48" r="21" fill="#fffbeb"/>
+  <path d="M28 112c3-24 18-35 36-35s33 11 36 35z" fill="#fffbeb"/>
+  <polygon points="64,84 68,94 64,104 60,94" fill="#d97706" opacity="0.7"/>
+</svg>

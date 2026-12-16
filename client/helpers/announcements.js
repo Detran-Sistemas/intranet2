@@ -1,3 +1,5 @@
+import { getUserInitials } from './detran-profile'
+
 export const CATEGORY_META = {
   urgent_max: {
     label: 'Extremamente Urgente',
@@ -100,10 +102,7 @@ export function getRecurrenceLabel(recurrenceType) {
 }
 
 export function getInitials(name) {
-  const parts = String(name || 'AS').trim().split(/\s+/).filter(Boolean)
-  if (parts.length === 0) return 'AS'
-  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase()
-  return (parts[0].charAt(0) + parts[parts.length - 1].charAt(0)).toUpperCase()
+  return getUserInitials(name, 'AS', 2)
 }
 
 export function formatSenderBadge(item) {

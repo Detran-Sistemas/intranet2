@@ -42,7 +42,7 @@
               @click='searchToggle'
               :aria-label='$t(`common:header.search`)'
             )
-              v-icon(color='grey') mdi-magnify
+              v-icon(color='white') mdi-magnify
             transition(name='navHeaderSearch')
               v-text-field(
                 ref='searchField',
@@ -68,7 +68,7 @@
             v-tooltip(bottom)
               template(v-slot:activator='{ on }')
                 v-btn.ml-2.mr-0(icon, v-on='on', href='/t', :aria-label='$t(`common:header.browseTags`)')
-                  v-icon(color='grey') mdi-tag-multiple
+                  v-icon(color='white') mdi-tag-multiple
               span {{$t('common:header.browseTags')}}
       v-flex(xs7, md4)
         v-toolbar.nav-header-inner.pr-4(color='transparent', dark, flat)
@@ -183,71 +183,13 @@
               span.white--text.font-weight-medium Voltar ao Portal
             v-divider(vertical)
 
-          //- DETRAN WORKFLOW NOTIFIER (Central de Tarefas)
+          //- DETRAN WORKFLOW & ANNOUNCEMENTS NOTIFIER
 
           template(v-if='isAuthenticated')
-            v-menu(offset-y, bottom, transition='slide-y-transition', min-width='380', max-width='420', left, :close-on-content-click='false')
-              template(v-slot:activator='{ on: menu, attrs }')
-                v-tooltip(bottom)
-                  template(v-slot:activator='{ on: tooltip }')
-                    v-btn(
-                      icon
-                      tile
-                      height='64'
-                      v-bind='attrs'
-                      v-on='{ ...menu, ...tooltip }'
-                      :aria-label='workflowTooltip'
-                      class='detran-nav-workflow-btn'
-                    )
-                      v-badge(
-                        v-if='workflowPendingCount > 0'
-                        color='#e11d48'
-                        :content='workflowPendingCount'
-                        overlap
-                        offset-x='10'
-                        offset-y='10'
-                      )
-                        v-icon(color='#fcd34d') mdi-bell-ring
-                      v-icon(v-else, color='grey lighten-1') mdi-bell-outline
-                  span {{ workflowTooltip }}
-              v-card.rounded-xl.overflow-hidden.elevation-12
-                .pa-4.white--text.d-flex.align-center.justify-space-between(style='background: linear-gradient(135deg, #185a30 0%, #103d20 100%);')
-                  .d-flex.align-center
-                    v-icon.mr-2(color='#fcd34d', size='20') mdi-sparkles
-                    div
-                      .text-subtitle-2.font-weight-bold Novidades da Intranet
-                      .caption(style='color: #a7f3d0;') Atualizações e tramitações de validação
-                  v-btn(x-small, text, dark, class='caption text-none', @click='markAllNotificationsRead') Marcar lidas
-                v-tabs(v-model='notifTab', grow, height='36', color='#1b6535')
-                  v-tab.caption Todas ({{ workflowPendingCount }})
-                  v-tab.caption Validações
-                  v-tab.caption Publicações
-                v-card-text.pa-0(style='max-height: 320px; overflow-y: auto;')
-                  template(v-if='workflowPendingTasks.length > 0')
-                    v-list.py-0.dense
-                      v-list-item(
-                        v-for='task in filteredNotificationTasks'
-                        :key='task.id'
-                        :href='"/w/review/" + task.id + (task.state === "changes_requested" ? "?edit=1" : "")'
-                        class='py-2 px-3 border-b'
-                      )
-                        v-list-item-avatar.mr-3(size='32', :color='task.state === "changes_requested" ? "#fff7ed" : "#eff6ff"')
-                          v-icon(size='18', :color='task.state === "changes_requested" ? "#d97706" : "#2563eb"') {{ task.state === "changes_requested" ? "mdi-undo-variant" : "mdi-shield-check" }}
-                        v-list-item-content
-                          .d-flex.align-center.justify-space-between
-                            span.text-caption.font-weight-bold.text-uppercase(:class='task.state === "changes_requested" ? "amber--text text--darken-4" : "blue--text text--darken-3"') {{ task.state === "changes_requested" ? "Devolvido para Ajustes" : "Validação Pendente" }}
-                            span.text-caption(:class='task.state === "changes_requested" ? "amber--text text--darken-4 font-weight-bold" : "grey--text"') {{ task.state === "changes_requested" ? "Ajustar" : "Pendente" }}
-                          .caption.font-weight-bold.text-truncate {{ task.title || task.path }}
-                          .text-caption.grey--text.text--darken-1.text-truncate {{ task.state === "changes_requested" ? (task.lastComment ? "Motivo: " + task.lastComment : "Revisor solicitou ajustes") : (canViewAuthors ? ("Autor: " + (task.authorName || "Servidor")) : "Validação em andamento") }}
-                  template(v-else)
-                    .pa-6.text-center.grey--text
-                      v-icon.mb-2(size='36', color='grey lighten-2') mdi-bell-check-outline
-                      .caption Nenhuma validação pendente no momento
-                v-divider
-                v-card-actions.pa-2.grey.lighten-4.d-flex.justify-center
-                  v-btn(text, small, color='#1b6535', href='/w', class='caption font-weight-bold text-none')
-                    span Ver painel completo de governança
-                    v-icon(x-small, right) mdi-arrow-right
+            detran-notifications-menu(
+              variant='toolbar'
+              :can-view-authors='canViewAuthors'
+            )
             v-divider(vertical)
 
           //- ACCOUNT
@@ -314,18 +256,19 @@
 <script>
 import { get, sync } from 'vuex-pathify'
 import _ from 'lodash'
-import gql from 'graphql-tag'
 
 import movePageMutation from 'gql/common/common-pages-mutation-move.gql'
-import { filterNotificationTasks } from '../../themes/default/components/transparent-editor/utils/editor-controller'
 import { broadcastLogout } from '../../modules/auth-sync'
+import DetranNotificationsMenu from './detran-notifications-menu.vue'
+import { getUserInitials } from '../../helpers/detran-profile'
 
 /* global siteConfig, siteLangs */
 
 export default {
   components: {
     PageDelete: () => import('./page-delete.vue'),
-    PageConvert: () => import('./page-convert.vue')
+    PageConvert: () => import('./page-convert.vue'),
+    DetranNotificationsMenu
   },
   props: {
     dense: {
@@ -353,9 +296,6 @@ export default {
       deletePageModal: false,
       locales: siteLangs,
       isDevMode: false,
-      workflowPendingCount: 0,
-      workflowPendingTasks: [],
-      notifTab: 0,
       duplicateOpts: {
         locale: 'en',
         path: 'new-page',
@@ -398,14 +338,9 @@ export default {
           url: (this.pictureUrl === 'internal') ? `/_userav/${this.$store.get('user/id')}` : this.pictureUrl
         }
       } else {
-        const nameParts = this.name.toUpperCase().split(' ')
-        let initials = _.head(nameParts).charAt(0)
-        if (nameParts.length > 1) {
-          initials += _.last(nameParts).charAt(0)
-        }
         return {
           kind: 'initials',
-          initials
+          initials: getUserInitials(this.name, 'U')
         }
       }
     },
@@ -424,18 +359,6 @@ export default {
     hasAnyPagePermissions () {
       return this.hasAdminPermission || this.hasWritePagesPermission || this.hasManagePagesPermission ||
         this.hasDeletePagesPermission || this.hasReadSourcePermission || this.hasReadHistoryPermission
-    },
-    workflowTooltip () {
-      if (this.workflowPendingCount > 0) {
-        return `Central de Tarefas (${this.workflowPendingCount} pendência${this.workflowPendingCount > 1 ? 's' : ''})`
-      }
-      return 'Central de Novidades & Validações'
-    },
-    filteredNotificationTasks () {
-      if (this.notifTab === 2) {
-        return []
-      }
-      return filterNotificationTasks(this.workflowPendingTasks, this.notifTab)
     }
   },
   created () {
@@ -466,12 +389,6 @@ export default {
       this.pageDelete()
     })
     this.isDevMode = siteConfig.devMode === true
-    if (this.isAuthenticated) {
-      this.fetchWorkflowPendingCount()
-    }
-    this.$root.$on('workflowRefreshTasks', () => {
-      this.fetchWorkflowPendingCount()
-    })
     window.addEventListener('scroll', this.handleScroll, { passive: true, capture: true })
   },
   beforeDestroy () {
@@ -479,9 +396,9 @@ export default {
   },
   methods: {
     handleScroll (event) {
-      const target = (event && event.target && event.target.scrollTop !== undefined && event.target !== document && event.target !== document.body)
-        ? event.target
-        : null
+      const target = (event && event.target && event.target.scrollTop !== undefined && event.target !== document && event.target !== document.body) ?
+        event.target :
+        null
       const currentY = target ? target.scrollTop : (window.pageYOffset || document.documentElement.scrollTop || document.body.scrollTop || 0)
 
       // Não recolhe caso o campo de busca esteja em foco ou contenha texto digitado
@@ -507,7 +424,12 @@ export default {
       this.searchIsFocused = true
     },
     searchBlur () {
-      this.searchIsFocused = false
+      _.delay(() => {
+        if (typeof document !== 'undefined' && document.activeElement && document.activeElement.closest('.detran-search-panel')) {
+          return
+        }
+        this.searchIsFocused = false
+      }, 150)
     },
     searchClose () {
       this.search = ''
@@ -626,37 +548,6 @@ export default {
         window.location.assign(`/${this.locale}/home`)
       } else {
         window.location.assign('/')
-      }
-    },
-    markAllNotificationsRead () {
-      this.workflowPendingCount = 0
-    },
-    async fetchWorkflowPendingCount () {
-      try {
-        const result = await this.$apollo.query({
-          query: gql`
-            query {
-              workflow {
-                pendingTasks {
-                  id
-                  title
-                  path
-                  state
-                  authorName
-                  lastComment
-                  createdAt
-                  updatedAt
-                }
-              }
-            }
-          `,
-          fetchPolicy: 'network-only'
-        })
-        const tasks = _.get(result, 'data.workflow.pendingTasks', [])
-        this.workflowPendingCount = tasks.length
-        this.workflowPendingTasks = tasks
-      } catch {
-        // Silently continue if query fails
       }
     }
   }

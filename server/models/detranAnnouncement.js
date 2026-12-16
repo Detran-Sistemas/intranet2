@@ -26,6 +26,7 @@ module.exports = class DetranAnnouncement extends Model {
         senderRole: { type: ['string', 'null'], maxLength: 140 },
         authorId: { type: 'integer' },
         isActive: { type: 'boolean', default: true },
+        isFeatured: { type: 'boolean', default: false },
         requireAck: { type: 'boolean', default: false },
         pollOptions: { type: ['string', 'array', 'null'] },
         startsAt: { type: ['string', 'null'] },

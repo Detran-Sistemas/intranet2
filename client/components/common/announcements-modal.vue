@@ -70,6 +70,7 @@
               @react='onReact'
               @vote='onVote'
               @edit='openEditor'
+              @engagement='openEngagement'
               @archive='onArchive'
               @reactivate='onReactivate'
             )
@@ -86,17 +87,26 @@
       :editing-item='editingItem'
       @saved='onSaved'
     )
+
+    //- Modal de Relatório de Engajamento (Perfil Publicador)
+    announcement-engagement-modal(
+      v-model='engagementOpen'
+      :announcement='engagementItem'
+    )
 </template>
 
 <script>
+import { get } from 'vuex-pathify'
 import AnnouncementCard from './announcement-card.vue'
 import AnnouncementEditorModal from './announcement-editor-modal.vue'
+import AnnouncementEngagementModal from './announcement-engagement-modal.vue'
 
 export default {
   name: 'AnnouncementsModal',
   components: {
     AnnouncementCard,
-    AnnouncementEditorModal
+    AnnouncementEditorModal,
+    AnnouncementEngagementModal
   },
   props: {
     autoOpenOnHome: { type: Boolean, default: false }
@@ -106,6 +116,8 @@ export default {
       dialogOpen: false,
       editorOpen: false,
       editingItem: null,
+      engagementOpen: false,
+      engagementItem: null,
       loading: false,
       canPublish: false,
       pendingAckCount: 0,
@@ -120,6 +132,7 @@ export default {
     }
   },
   computed: {
+    isAuthenticated: get('user/authenticated'),
     filteredAnnouncements () {
       return this.announcements.filter(item => {
         if (!item.isActive || !item.currentlyActive) return false
@@ -132,10 +145,19 @@ export default {
       })
     }
   },
+  watch: {
+    '$route.fullPath' () {
+      if (this.isAuthenticated) {
+        this.fetchAnnouncements(true)
+      }
+    }
+  },
   mounted () {
     this.$root.$on('open-announcements-modal', this.handleOpenModal)
     this.$root.$on('open-new-announcement-modal', this.handleOpenNewModal)
-    this.fetchAnnouncements(true)
+    if (this.isAuthenticated) {
+      this.fetchAnnouncements(true)
+    }
   },
   beforeDestroy () {
     this.$root.$off('open-announcements-modal', this.handleOpenModal)
@@ -166,6 +188,11 @@ export default {
       this.dialogOpen = false
       this.editorOpen = true
     },
+    openEngagement (item) {
+      if (!this.canPublish || !item) return
+      this.engagementItem = item
+      this.engagementOpen = true
+    },
     async fetchAnnouncements (allowAutoOpen) {
       this.loading = true
       try {
@@ -181,16 +208,10 @@ export default {
           this.announcements = Array.isArray(data.announcements) ? data.announcements : []
           this.$root.$emit('announcements-updated', data)
 
-          if (allowAutoOpen && this.autoOpenOnHome && this.pendingAckCount > 0) {
-            const key = 'detran_mural_auto_shown'
-            try {
-              if (!window.sessionStorage.getItem(key)) {
-                window.sessionStorage.setItem(key, '1')
-                this.dialogOpen = true
-              }
-            } catch (e) {
-              this.dialogOpen = true
-            }
+          const hasUnackedUrgentMax = Boolean(data.urgentBanner)
+          if (allowAutoOpen && hasUnackedUrgentMax) {
+            this.selectedFilter = 'critico'
+            this.dialogOpen = true
           }
         }
       } catch (err) {

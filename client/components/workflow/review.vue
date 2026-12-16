@@ -809,6 +809,7 @@ import gql from 'graphql-tag'
 import moment from 'moment'
 import mermaid from 'mermaid'
 import ReviewComments from './review-comments.vue'
+import { getUserInitials } from '../../helpers/detran-profile'
 import TransparentEditor from '../../themes/default/components/transparent-editor/transparent-editor.vue'
 import {
   getAvailableReviewActions,
@@ -937,12 +938,7 @@ export default {
     },
 
     authorInitials () {
-      const name = String(this.draft.authorName || 'Autor').trim()
-      const parts = name.split(/\s+/).filter(Boolean)
-      if (parts.length >= 2) {
-        return (parts[0][0] + parts[1][0]).toUpperCase()
-      }
-      return name.slice(0, 2).toUpperCase()
+      return getUserInitials(this.draft.authorName || 'Autor', 'AU', 2)
     },
 
     latestSubmitComment () {

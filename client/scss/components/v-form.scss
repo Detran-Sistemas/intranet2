@@ -1,45 +1,71 @@
 .wiki-form {
 
   &.theme--light {
-    background-color: mc('grey', '50');
+    background-color: $slate-50;
   }
 
   .v-text-field--outline {
     .v-input__slot {
       background-color: #FFF !important;
-      border-color: mc('grey', '300') !important;
-      border-radius: 7px;
+      border-color: $slate-300 !important;
+      border-radius: $radius-lg;
 
       @at-root .theme--dark & {
         background-color: lighten(mc('grey', '900'), 5%) !important;
         border-color: mc('grey', '700') !important;
 
         .v-label.v-label--active.primary--text {
-          color: mc('blue', '500') !important;
+          color: $detran-400 !important;
         }
       }
     }
     &.v-input--is-focused .v-input__slot {
-      border-color: mc('blue', '500') !important;
+      border-color: $detran-500 !important;
+      box-shadow: 0 0 0 3px rgba($detran-500, 0.14);
     }
 
     @at-root .theme--dark & {
       .v-icon.primary--text {
-        color: mc('blue', '500') !important;
+        color: $detran-400 !important;
       }
     }
   }
 }
 
 // =============================================================================
-// DETRAN-MG DESIGN SYSTEM — Vuetify Form / Input Overrides
+// DETRAN-MG DESIGN SYSTEM — Global Form & Text Field Harmonization
+// Padrão visual alinhado ao design_system.html (Inter, Slate neutros, ring verde)
 // =============================================================================
 
 .v-application {
 
-  // --- Inputs com foco verde ---
-  .v-text-field.primary--text,
-  .v-text-field {
+  // --- Tipografia padrão de campos Vuetify ---
+  .v-text-field,
+  .v-textarea,
+  .v-select,
+  .v-autocomplete,
+  .v-combobox {
+    font-family: $font-family-base !important;
+
+    input,
+    textarea {
+      font-family: $font-family-base !important;
+      font-size: 0.9375rem;
+      font-weight: 500;
+      letter-spacing: -0.005em;
+    }
+
+    .v-label {
+      font-family: $font-family-base !important;
+      font-weight: 500;
+    }
+
+    .v-messages__message {
+      font-family: $font-family-base !important;
+      font-size: 0.75rem;
+      line-height: 1.4;
+    }
+
     &.v-input--is-focused {
       fieldset,
       .v-input__slot::before {
@@ -47,37 +73,177 @@
       }
 
       .v-label {
+        color: $detran-700 !important;
+      }
+
+      .v-input__prepend-inner .v-icon,
+      .v-input__append-inner .v-icon {
         color: $detran-600 !important;
       }
     }
 
-    // Label flutuante ativa e com cor primary
     .v-label.primary--text {
       color: $detran-700 !important;
     }
 
-    // Underline ativo
     .v-input__slot::after {
       border-color: $detran-500 !important;
     }
   }
 
-  // --- Outlined inputs ---
-  .v-text-field--outlined {
-    border-radius: $radius-md !important;
+  // --- Light theme: superfície Slate-50 -> Branco no foco ---
+  &.theme--light {
+    .v-text-field,
+    .v-textarea,
+    .v-select,
+    .v-autocomplete,
+    .v-combobox {
+      input,
+      textarea,
+      .v-select__selection {
+        color: $slate-800 !important;
+      }
 
-    fieldset {
-      border-color: $slate-300;
-      transition: border-color 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+      input::placeholder,
+      textarea::placeholder {
+        color: $slate-400 !important;
+        opacity: 1;
+      }
+
+      .v-label {
+        color: $slate-500;
+      }
+
+      .v-messages__message {
+        color: $slate-500;
+      }
     }
 
-    &:hover fieldset {
-      border-color: $slate-400;
+    // Outlined inputs (Admin, Onboarding, Perfil, Modais)
+    .v-text-field--outlined {
+      border-radius: $radius-lg !important;
+
+      > .v-input__control > .v-input__slot {
+        background-color: $slate-50 !important;
+        border-radius: $radius-lg !important;
+        transition: background-color 0.2s cubic-bezier(0.4, 0, 0.2, 1),
+                    box-shadow 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+      }
+
+      fieldset {
+        border-color: $slate-200 !important;
+        transition: border-color 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+      }
+
+      &:hover:not(.v-input--is-disabled) {
+        > .v-input__control > .v-input__slot {
+          background-color: $color-white !important;
+        }
+        fieldset {
+          border-color: $slate-300 !important;
+        }
+      }
+
+      &.v-input--is-focused {
+        > .v-input__control > .v-input__slot {
+          background-color: $color-white !important;
+          box-shadow: 0 0 0 3px rgba($detran-500, 0.14);
+        }
+        fieldset {
+          border-color: $detran-500 !important;
+          border-width: 1.5px !important;
+        }
+      }
+
+      &.error--text {
+        > .v-input__control > .v-input__slot {
+          box-shadow: 0 0 0 3px rgba($color-error, 0.12);
+        }
+        fieldset {
+          border-color: $color-error !important;
+        }
+      }
     }
 
-    &.v-input--is-focused fieldset {
-      border-color: $detran-500 !important;
-      border-width: 2px !important;
+    // Solo inputs (exceto barra transparente do nav-header escuro)
+    .v-text-field--solo:not(.v-text-field--solo-inverted) {
+      > .v-input__control > .v-input__slot {
+        background-color: $slate-50 !important;
+        border: 1px solid $slate-200 !important;
+        border-radius: $radius-lg !important;
+        box-shadow: $shadow-soft !important;
+        transition: background-color 0.2s cubic-bezier(0.4, 0, 0.2, 1),
+                    border-color 0.2s cubic-bezier(0.4, 0, 0.2, 1),
+                    box-shadow 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+      }
+
+      &.v-text-field--rounded > .v-input__control > .v-input__slot {
+        border-radius: $radius-full !important;
+      }
+
+      &:hover:not(.v-input--is-disabled) > .v-input__control > .v-input__slot {
+        background-color: $color-white !important;
+        border-color: $slate-300 !important;
+      }
+
+      &.v-input--is-focused > .v-input__control > .v-input__slot {
+        background-color: $color-white !important;
+        border-color: $detran-500 !important;
+        box-shadow: 0 0 0 3px rgba($detran-500, 0.16), $shadow-soft !important;
+      }
+    }
+
+    // Inputs nativos dentro de formulários / cards (preserva inputs especiais inline e de busca)
+    input:not([type='checkbox']):not([type='radio']):not([type='file']):not([type='hidden']):not([type='range']):not([type='color']):not(.v-input__slot input):not(.detran-search__input):not(.detran-inline-title-input):not(.detran-inline-desc-input):not(.detran-apps-hub__search-input):not(.detran-com-local-search__input):not(.detran-feedback-search__input):not(.detran-new-tag-input):not(.detran-tags-sidebar-search__input):not(.v-select__slot input):not(.v-autocomplete__slot input),
+    textarea:not(.v-input__slot textarea):not(.detran-rc-textarea):not(.CodeMirror textarea) {
+      font-family: $font-family-base;
+    }
+
+    // Menus de dropdown (v-select / v-autocomplete)
+    .v-menu__content {
+      border-radius: $radius-lg !important;
+      border: 1px solid $slate-200 !important;
+      box-shadow: $shadow-float !important;
+
+      .v-select-list {
+        background: $color-white !important;
+        padding: 4px !important;
+
+        .v-list-item {
+          border-radius: $radius-md !important;
+          margin-bottom: 2px;
+          font-family: $font-family-base !important;
+          color: $slate-700 !important;
+
+          &:hover {
+            background-color: $slate-50 !important;
+          }
+
+          &.v-list-item--active {
+            background-color: $detran-50 !important;
+            color: $detran-700 !important;
+            font-weight: 600 !important;
+
+            &::before {
+              opacity: 0 !important;
+            }
+          }
+        }
+      }
+    }
+  }
+
+  // Nav-header escuro mantém barra translúcida limpa sobre o topo verde/escuro
+  .nav-header .v-text-field--solo > .v-input__control > .v-input__slot {
+    background: rgba(255, 255, 255, 0.12) !important;
+    border: 1px solid rgba(255, 255, 255, 0.18) !important;
+    box-shadow: none !important;
+
+    input {
+      color: $color-white !important;
+      &::placeholder {
+        color: rgba(255, 255, 255, 0.65) !important;
+      }
     }
   }
 

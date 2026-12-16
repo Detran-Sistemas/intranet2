@@ -81,6 +81,10 @@
                 aria-label='Limpar pesquisa'
               )
                 v-icon(size='16' color='#94a3b8') mdi-close-circle
+              kbd.detran-search__kbd(
+                v-else-if='!searchIsCollapsed'
+                aria-hidden='true'
+              ) Ctrl+K
 
             //- Ações do Header
             .detran-header__actions
@@ -94,67 +98,12 @@
 
               announcements-trigger-btn(v-if='isAuthenticated')
 
-              //- Central de Notificações ("Novidades da Intranet")
-              v-menu(
+              //- Central de Notificações ("Nossas Atualizações" + Comunicados)
+              detran-notifications-menu(
                 v-if='isAuthenticated'
-                offset-y
-                bottom
-                left
-                transition='slide-y-transition'
-                min-width='380'
-                max-width='420'
-                :close-on-content-click='true'
+                :can-view-authors='canViewAuthors'
+                :workflow-use-router='true'
               )
-                template(v-slot:activator='{ on }')
-                  button.detran-header__action-btn(
-                    v-on='on'
-                    title='Nossas Atualizações e Revisões'
-                    type='button'
-                    aria-label='Nossas Atualizações'
-                  )
-                    v-badge(
-                      v-if='workflowPendingCount > 0'
-                      color='#e11d48'
-                      :content='workflowPendingCount'
-                      overlap
-                      offset-x='8'
-                      offset-y='8'
-                    )
-                      v-icon(size='20' color='#d97706') mdi-bell-ring
-                    v-icon(v-else size='20' color='#64748b') mdi-bell-outline
-                v-card.rounded-xl.overflow-hidden.elevation-12
-                  .pa-4.white--text.d-flex.align-center.justify-space-between(style='background: linear-gradient(135deg, #185a30 0%, #103d20 100%);')
-                    .d-flex.align-center
-                      v-icon.mr-2(color='#fcd34d', size='20') mdi-sparkles
-                      div
-                        .text-subtitle-2.font-weight-bold Nossas Atualizações
-                        .caption(style='color: #a7f3d0;') Novidades e revisões em andamento
-                  v-card-text.pa-0(style='max-height: 320px; overflow-y: auto;')
-                    template(v-if='workflowPendingTasks.length > 0')
-                      v-list.py-0.dense
-                        v-list-item(
-                          v-for='task in workflowPendingTasks'
-                          :key='task.id'
-                          :to='"/review/" + task.id + (task.state === "changes_requested" ? "?edit=1" : "")'
-                          class='py-2 px-3'
-                        )
-                          v-list-item-avatar.mr-3(size='32', :color='task.state === "changes_requested" ? "#fff7ed" : "#eff6ff"')
-                            v-icon(size='18', :color='task.state === "changes_requested" ? "#d97706" : "#2563eb"') {{ task.state === "changes_requested" ? "mdi-undo-variant" : "mdi-shield-check" }}
-                          v-list-item-content
-                            .d-flex.align-center.justify-space-between
-                              span.text-caption.font-weight-bold.text-uppercase(:class='task.state === "changes_requested" ? "amber--text text--darken-4" : "blue--text text--darken-3"') {{ task.state === "changes_requested" ? "Devolvido para Ajustes" : "Validação Pendente" }}
-                              span.text-caption(:class='task.state === "changes_requested" ? "amber--text text--darken-4 font-weight-bold" : "grey--text"') {{ task.state === "changes_requested" ? "Ajustar" : "Pendente" }}
-                            .caption.font-weight-bold.text-truncate {{ task.title || task.path }}
-                            .text-caption.grey--text.text--darken-1.text-truncate {{ task.state === "changes_requested" ? (task.lastComment ? "Motivo: " + task.lastComment : "Revisor solicitou ajustes") : (canViewAuthors ? ("Autor: " + (task.authorName || "Servidor")) : "Validação em andamento") }}
-                    template(v-else)
-                      .pa-6.text-center.grey--text
-                        v-icon.mb-2(size='36', color='grey lighten-2') mdi-bell-check-outline
-                        .caption Tudo em dia! Nenhuma revisão pendente por aqui
-                  v-divider
-                  v-card-actions.pa-2.grey.lighten-4.d-flex.justify-center
-                    v-btn(text, small, color='#1b6535', to='/', class='caption font-weight-bold text-none')
-                      span Ver fila completa de governança
-                      v-icon(x-small, right) mdi-arrow-right
 
               //- App Launcher / Sistemas Satélites Integrados (anterior ao botão de usuário)
               v-menu(
@@ -181,16 +130,19 @@
                     v-list-item(
                       v-for='app in (internalApps && internalApps.length ? internalApps : [{ id: "servicedesk", nome: "Service Desk", icone: "mdi-headset", descricao: "Suporte e Chamados", resolvedSsoUrl: "/apps/servicedesk" }])'
                       :key='app.id'
-                      :href='app.resolvedSsoUrl || `/apps/${app.id}`'
+                      :href='app.isComingSoon ? undefined : (app.resolvedSsoUrl || `/apps/${app.id}`)'
+                      :disabled='Boolean(app.isComingSoon)'
                       style='border-radius: 8px; margin: 4px 8px;'
                     )
-                      v-list-item-avatar(size='36' color='green lighten-5')
-                        v-icon(color='primary' size='20') {{ app.icone || 'mdi-application' }}
+                      v-list-item-avatar(size='36' :color='app.isComingSoon ? "amber lighten-5" : "green lighten-5"')
+                        v-icon(:color='app.isComingSoon ? "amber darken-2" : "primary"' size='20') {{ app.icone || 'mdi-application' }}
                       v-list-item-content
-                        v-list-item-title.font-weight-bold(style='font-size: 13px; color: #1e293b;') {{ app.nome }}
-                        v-list-item-subtitle(style='font-size: 11px; color: #64748b;') {{ app.descricao || 'Single Sign-On' }}
+                        v-list-item-title.font-weight-bold(style='font-size: 13px; color: #1e293b;')
+                          | {{ app.nome }}
+                          span(v-if='app.isComingSoon' style='margin-left: 6px; font-size: 10px; font-weight: 700; color: #b45309; background: #fef3c7; padding: 1px 6px; border-radius: 999px;') Em breve
+                        v-list-item-subtitle(style='font-size: 11px; color: #64748b;') {{ app.isComingSoon ? 'Em desenvolvimento • Acesso bloqueado' : (app.descricao || 'Single Sign-On') }}
                       v-list-item-action
-                        v-icon(size='16' color='#94a3b8') mdi-chevron-right
+                        v-icon(size='16' color='#94a3b8') {{ app.isComingSoon ? 'mdi-lock-outline' : 'mdi-chevron-right' }}
                   v-divider
                   .pa-2.text-center
                     v-btn(text x-small color='primary' href='/apps')
@@ -306,26 +258,29 @@
         //- Conteúdo Principal Scrollável (mesmo container .detran-content das demais telas)
         .detran-content
           .detran-content__inner
-            urgent-banner
+            urgent-banner(:show-acknowledged='true')
             transition(name='workflow-router' mode='out-in')
               router-view
             //- Rodapé institucional posicionado ao final do documento
             nav-footer
 
     announcements-modal(v-if='isAuthenticated')
+    detran-onboarding-modal(v-if='isAuthenticated')
     notify
 </template>
 
 <script>
 import VueRouter from 'vue-router'
 import { get, sync } from 'vuex-pathify'
-import gql from 'graphql-tag'
 import { workflowRoutes } from '../routes/workflow'
 import NavSidebar from '../themes/detran/components/nav-sidebar.vue'
 import NavFooter from '../themes/detran/components/nav-footer.vue'
 import UrgentBanner from './common/urgent-banner.vue'
 import AnnouncementsTriggerBtn from './common/announcements-trigger-btn.vue'
 import AnnouncementsModal from './common/announcements-modal.vue'
+import DetranOnboardingModal from './common/detran-onboarding-modal.vue'
+import DetranNotificationsMenu from './common/detran-notifications-menu.vue'
+import { getUserInitials } from '../helpers/detran-profile'
 
 /* global WIKI */
 
@@ -356,7 +311,9 @@ export default {
     NavFooter,
     UrgentBanner,
     AnnouncementsTriggerBtn,
-    AnnouncementsModal
+    AnnouncementsModal,
+    DetranOnboardingModal,
+    DetranNotificationsMenu
   },
   props: {
     locale: { type: String, default: 'pt-br' },
@@ -368,8 +325,6 @@ export default {
       mobileSidebarOpen: false,
       avatarFailed: false,
       internalApps: [],
-      workflowPendingCount: 0,
-      workflowPendingTasks: [],
       searchIsCollapsed: false,
       lastScrollY: 0
     }
@@ -402,11 +357,7 @@ export default {
       return 'Servidor Detran-MG'
     },
     userInitials () {
-      const name = this.userName || ''
-      const parts = name.trim().split(/\s+/).filter(Boolean)
-      if (parts.length === 0) return 'A'
-      if (parts.length === 1) return parts[0].charAt(0).toUpperCase()
-      return (parts[0].charAt(0) + parts[parts.length - 1].charAt(0)).toUpperCase()
+      return getUserInitials(this.userName, 'A')
     },
     hasUserAvatar () {
       if (this.avatarFailed) return false
@@ -451,11 +402,6 @@ export default {
         }
       })
       .catch(() => {})
-
-    this.fetchWorkflowPendingCount()
-    this.$root.$on('workflowRefreshTasks', () => {
-      this.fetchWorkflowPendingCount()
-    })
 
     // Recolhimento automático da barra de pesquisa ao scrollar
     this.$nextTick(() => {
@@ -509,32 +455,6 @@ export default {
         }
       }
       this.lastScrollY = currentY
-    },
-    async fetchWorkflowPendingCount () {
-      try {
-        const result = await this.$apollo.query({
-          query: gql`
-            query {
-              workflow {
-                pendingTasks {
-                  id
-                  title
-                  path
-                  state
-                  authorName
-                  lastComment
-                  createdAt
-                  updatedAt
-                }
-              }
-            }
-          `,
-          fetchPolicy: 'network-only'
-        })
-        const tasks = (result && result.data && result.data.workflow && result.data.workflow.pendingTasks) || []
-        this.workflowPendingCount = tasks.length
-        this.workflowPendingTasks = tasks
-      } catch (e) {}
     },
     searchFocus () {
       this.searchIsFocused = true
@@ -753,7 +673,8 @@ export default {
       display: none !important;
     }
 
-    .detran-search__clear-btn {
+    .detran-search__clear-btn,
+    .detran-search__kbd {
       display: none !important;
     }
 
@@ -782,6 +703,67 @@ export default {
       width: 38px;
       height: 38px;
       padding: 0;
+    }
+  }
+
+  &.is-focused {
+    background: #ffffff;
+    border-color: $detran-500;
+    box-shadow: 0 0 0 3px rgba($detran-500, 0.16), $shadow-float;
+  }
+
+  &__icon {
+    margin-right: 0.65rem;
+    flex-shrink: 0;
+  }
+
+  &__input {
+    flex: 1;
+    min-width: 0;
+    background: transparent;
+    border: none;
+    outline: none;
+    font-family: $font-family-base;
+    font-size: 0.875rem;
+    font-weight: 500;
+    color: $slate-700;
+
+    &::placeholder {
+      color: $slate-400;
+    }
+  }
+
+  &__kbd {
+    flex-shrink: 0;
+    margin-left: 8px;
+    padding: 2px 7px;
+    border-radius: 6px;
+    background: $slate-100;
+    border: 1px solid $slate-200;
+    color: $slate-400;
+    font-family: $font-family-base;
+    font-size: 0.625rem;
+    font-weight: 600;
+    line-height: 1.5;
+
+    @include mobile {
+      display: none;
+    }
+  }
+
+  &__clear-btn {
+    background: transparent;
+    border: none;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    padding: 2px;
+    margin-left: 6px;
+    border-radius: 50%;
+    opacity: 0.75;
+
+    &:hover {
+      opacity: 1;
     }
   }
 }

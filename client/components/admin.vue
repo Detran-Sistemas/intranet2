@@ -14,8 +14,8 @@
       :right='$vuetify.rtl'
       :permanent='$vuetify.breakpoint.mdAndUp'
       :mini-variant.sync='adminDrawerMini'
-      mini-variant-width='72'
-      width='288'
+      mini-variant-width='68'
+      width='256'
       )
       //- Botão de colapso (<) posicionado na borda externa
       button.admin-sidebar__toggle.d-none.d-md-flex(
@@ -48,7 +48,7 @@
             v-list-item-title {{ $t('admin:dashboard.title') }}
 
           template(v-if='hasPermission([`manage:system`, `manage:navigation`, `write:pages`, `manage:pages`, `delete:pages`])')
-            p.detran-sidebar__section-label.mt-4(v-if='!adminDrawerMini') {{ $t('admin:nav.site') }}
+            p.detran-sidebar__section-label(v-if='!adminDrawerMini') {{ $t('admin:nav.site') }}
             v-list-item(to='/general', active-class='glass-active', v-if='hasPermission(`manage:system`)')
               v-list-item-avatar(size='24', tile): v-icon mdi-widgets
               v-list-item-title {{ $t('admin:general.title') }}
@@ -73,7 +73,7 @@
               v-list-item-title {{ $t('admin:theme.title') }}
 
           template(v-if='hasPermission([`manage:system`, `manage:groups`, `write:groups`, `manage:users`, `write:users`])')
-            p.detran-sidebar__section-label.mt-4(v-if='!adminDrawerMini') {{ $t('admin:nav.users') }}
+            p.detran-sidebar__section-label(v-if='!adminDrawerMini') {{ $t('admin:nav.users') }}
             v-list-item(to='/groups', active-class='glass-active', v-if='hasPermission([`manage:system`, `manage:groups`, `write:groups`])')
               v-list-item-avatar(size='24', tile): v-icon mdi-account-group
               v-list-item-title {{ $t('admin:groups.title') }}
@@ -86,7 +86,7 @@
                 v-chip.detran-chip-count(x-small) {{ info.usersTotal }}
 
           template(v-if='hasPermission(`manage:system`)')
-            p.detran-sidebar__section-label.mt-4(v-if='!adminDrawerMini') {{ $t('admin:nav.modules') }}
+            p.detran-sidebar__section-label(v-if='!adminDrawerMini') {{ $t('admin:nav.modules') }}
             v-list-item(to='/analytics', active-class='glass-active')
               v-list-item-avatar(size='24', tile): v-icon mdi-chart-timeline-variant
               v-list-item-title {{ $t('admin:analytics.title') }}
@@ -106,10 +106,16 @@
               v-list-item-avatar(size='24', tile): v-icon mdi-harddisk
               v-list-item-title {{ $t('admin:storage.title') }}
             v-list-item(to='/workflow-policies', active-class='glass-active')
-              v-list-item-avatar(size='24', tile): v-icon(color='#288b4a') mdi-source-branch
+              v-list-item-avatar(size='20', tile): v-icon mdi-source-branch
               v-list-item-title Workflow Detran-MG
+            v-list-item(to='/apps', active-class='glass-active')
+              v-list-item-avatar(size='20', tile): v-icon mdi-apps
+              v-list-item-title Aplicações & Portal
+            v-list-item(to='/sectors', active-class='glass-active')
+              v-list-item-avatar(size='20', tile): v-icon mdi-domain
+              v-list-item-title Setores & Unidades
           template(v-if='hasPermission([`manage:system`, `manage:api`])')
-            p.detran-sidebar__section-label.mt-4(v-if='!adminDrawerMini') {{ $t('admin:nav.system') }}
+            p.detran-sidebar__section-label(v-if='!adminDrawerMini') {{ $t('admin:nav.system') }}
             v-list-item(to='/api', active-class='glass-active', v-if='hasPermission([`manage:system`, `manage:api`])')
               v-list-item-avatar(size='24', tile): v-icon mdi-call-split
               v-list-item-title {{ $t('admin:api.title') }}
@@ -160,78 +166,11 @@
             v-icon(size='16', color='#206e3b').mr-2 mdi-arrow-left
             span.d-none.d-sm-inline Voltar ao Portal
 
-          //- Central de Notificações ("Novidades da Intranet")
-          v-menu(
+          //- Central de Notificações ("Nossas Atualizações" + Comunicados)
+          detran-notifications-menu(
             v-if='isAuthenticated'
-            offset-y
-            bottom
-            left
-            transition='slide-y-transition'
-            min-width='380'
-            max-width='420'
-            :close-on-content-click='false'
+            :can-view-authors='canViewAuthors'
           )
-            template(v-slot:activator='{ on }')
-              button.detran-header__action-btn(
-                v-on='on'
-                title='Nossas Atualizações e Revisões'
-                type='button'
-                aria-label='Nossas Atualizações'
-              )
-                v-badge(
-                  v-if='workflowPendingCount > 0'
-                  color='#e11d48'
-                  :content='workflowPendingCount'
-                  overlap
-                  offset-x='8'
-                  offset-y='8'
-                )
-                  v-icon(size='20' color='#d97706') mdi-bell-ring
-                v-icon(v-else size='20' color='#64748b') mdi-bell-outline
-            v-card.rounded-xl.overflow-hidden.elevation-12
-              .pa-4.white--text.d-flex.align-center.justify-space-between(style='background: linear-gradient(135deg, #185a30 0%, #103d20 100%);')
-                .d-flex.align-center
-                  v-icon.mr-2(color='#fcd34d', size='20') mdi-sparkles
-                  div
-                    .text-subtitle-2.font-weight-bold Nossas Atualizações
-                    .caption(style='color: #a7f3d0;') Novidades e revisões em andamento
-                v-btn(x-small, text, dark, class='caption text-none', @click='markAllNotificationsRead') Marcar lidas
-              v-tabs(v-model='notifTab', grow, height='36', color='#1b6535')
-                v-tab.caption Todas ({{ workflowPendingCount }})
-                v-tab.caption Validações
-                v-tab.caption Publicações
-              v-card-text.pa-0(style='max-height: 320px; overflow-y: auto;')
-                template(v-if='filteredNotificationTasks.length > 0')
-                  v-list.py-0.dense
-                    v-list-item(
-                      v-for='task in filteredNotificationTasks'
-                      :key='task.id'
-                      :href='"/w/review/" + task.id + (task.state === "changes_requested" ? "?mode=edit&edit=1" : (task.state === "awaiting_approval" ? "?mode=clean" : "?mode=suggest"))'
-                      @click='markNotificationRead(task)'
-                      class='py-2 px-3'
-                      :style='isNotificationRead(task) ? "opacity: 0.72; background: #f8fafc;" : "background: #ffffff;"'
-                    )
-                      v-list-item-avatar.mr-3(size='32', :color='task.state === "changes_requested" ? "#fff7ed" : (task.state === "published" ? "#f0fdf4" : "#eff6ff")')
-                        v-icon(size='18', :color='task.state === "changes_requested" ? "#d97706" : (task.state === "published" ? "#16a34a" : "#2563eb")')
-                          | {{ task.state === "changes_requested" ? "mdi-undo-variant" : (task.state === "published" ? "mdi-check-decagram" : "mdi-shield-check") }}
-                      v-list-item-content
-                        .d-flex.align-center.justify-space-between
-                          span.text-caption.font-weight-bold.text-uppercase(:class='task.state === "changes_requested" ? "amber--text text--darken-4" : (task.state === "published" ? "green--text text--darken-3" : "blue--text text--darken-3")')
-                            | {{ task.state === "changes_requested" ? "Devolvido para Ajustes" : (task.state === "published" ? "Publicação Homologada" : "Validação Pendente") }}
-                          span.text-caption(:class='!isNotificationRead(task) ? (task.state === "changes_requested" ? "amber--text text--darken-4 font-weight-bold" : "blue--text text--darken-3 font-weight-bold") : "grey--text"')
-                            | {{ !isNotificationRead(task) ? (task.state === "changes_requested" ? "Ajustar" : (task.state === "published" ? "Nova" : "Pendente")) : "Lida" }}
-                        .caption.font-weight-bold.text-truncate {{ task.title || task.path }}
-                        .text-caption.grey--text.text--darken-1.text-truncate
-                          | {{ task.state === "changes_requested" ? (task.lastComment ? "Motivo: " + task.lastComment : "Revisor solicitou ajustes") : (task.state === "published" ? "Documento publicado e ativo no portal" : (canViewAuthors ? ("Autor: " + (task.authorName || "Servidor")) : "Validação em andamento")) }}
-                template(v-else)
-                  .pa-6.text-center.grey--text
-                    v-icon.mb-2(size='36', color='grey lighten-2') mdi-bell-check-outline
-                    .caption Tudo em dia! Nenhuma revisão pendente por aqui
-              v-divider
-              v-card-actions.pa-2.grey.lighten-4.d-flex.justify-center
-                v-btn(text, small, color='#1b6535', href='/w', class='caption font-weight-bold text-none')
-                  span Ir para nossa Central de Colaboração
-                  v-icon(x-small, right) mdi-arrow-right
 
           //- App Launcher / Sistemas Satélites Integrados (anterior ao botão de usuário)
           v-menu(
@@ -258,16 +197,19 @@
                 v-list-item(
                   v-for='app in (internalApps && internalApps.length ? internalApps : [{ id: "servicedesk", nome: "Service Desk", icone: "mdi-headset", descricao: "Suporte e Chamados", resolvedSsoUrl: "/apps/servicedesk" }])'
                   :key='app.id'
-                  :href='app.resolvedSsoUrl || `/apps/${app.id}`'
+                  :href='app.isComingSoon ? undefined : (app.resolvedSsoUrl || `/apps/${app.id}`)'
+                  :disabled='Boolean(app.isComingSoon)'
                   style='border-radius: 8px; margin: 4px 8px;'
                 )
-                  v-list-item-avatar(size='36' color='green lighten-5')
-                    v-icon(color='primary' size='20') {{ app.icone || 'mdi-application' }}
+                  v-list-item-avatar(size='36' :color='app.isComingSoon ? "amber lighten-5" : "green lighten-5"')
+                    v-icon(:color='app.isComingSoon ? "amber darken-2" : "primary"' size='20') {{ app.icone || 'mdi-application' }}
                   v-list-item-content
-                    v-list-item-title.font-weight-bold(style='font-size: 13px; color: #1e293b;') {{ app.nome }}
-                    v-list-item-subtitle(style='font-size: 11px; color: #64748b;') {{ app.descricao || 'Single Sign-On' }}
+                    v-list-item-title.font-weight-bold(style='font-size: 13px; color: #1e293b;')
+                      | {{ app.nome }}
+                      span(v-if='app.isComingSoon' style='margin-left: 6px; font-size: 10px; font-weight: 700; color: #b45309; background: #fef3c7; padding: 1px 6px; border-radius: 999px;') Em breve
+                    v-list-item-subtitle(style='font-size: 11px; color: #64748b;') {{ app.isComingSoon ? 'Em desenvolvimento • Acesso bloqueado' : (app.descricao || 'Single Sign-On') }}
                   v-list-item-action
-                    v-icon(size='16' color='#94a3b8') mdi-chevron-right
+                    v-icon(size='16' color='#94a3b8') {{ app.isComingSoon ? 'mdi-lock-outline' : 'mdi-chevron-right' }}
               v-divider
               .pa-2.text-center
                 v-btn(text x-small color='primary' href='/apps')
@@ -374,6 +316,8 @@
 
       nav-footer
 
+    announcements-modal
+    detran-onboarding-modal
     notify
     search-results
 </template>
@@ -382,11 +326,15 @@
 import _ from 'lodash'
 import VueRouter from 'vue-router'
 import { get, sync } from 'vuex-pathify'
-import gql from 'graphql-tag'
 
 import statsQuery from 'gql/admin/dashboard/dashboard-query-stats.gql'
 import adminStore from '../store/admin'
 import { broadcastLogout } from '../modules/auth-sync'
+import { trackTelemetryPageView } from '../helpers/telemetry'
+import AnnouncementsModal from './common/announcements-modal.vue'
+import DetranOnboardingModal from './common/detran-onboarding-modal.vue'
+import DetranNotificationsMenu from './common/detran-notifications-menu.vue'
+import { getUserInitials } from '../helpers/detran-profile'
 
 /* global WIKI */
 
@@ -427,6 +375,8 @@ const router = new VueRouter({
     { path: '/utilities', component: () => import(/* webpackChunkName: "admin" */ './admin/admin-utilities.vue') },
     { path: '/webhooks', component: () => import(/* webpackChunkName: "admin" */ './admin/admin-webhooks.vue') },
     { path: '/workflow-policies', component: () => import(/* webpackChunkName: "admin" */ './admin/admin-workflow-policies.vue') },
+    { path: '/apps', component: () => import(/* webpackChunkName: "admin" */ './admin/admin-apps.vue') },
+    { path: '/sectors', component: () => import(/* webpackChunkName: "admin" */ './admin/admin-sectors.vue') },
     { path: '/dev-flags', component: () => import(/* webpackChunkName: "admin-dev" */ './admin/admin-dev-flags.vue') },
     { path: '/contribute', component: () => import(/* webpackChunkName: "admin" */ './admin/admin-contribute.vue') }
   ]
@@ -434,6 +384,11 @@ const router = new VueRouter({
 
 export default {
   i18nOptions: { namespaces: 'admin' },
+  components: {
+    AnnouncementsModal,
+    DetranOnboardingModal,
+    DetranNotificationsMenu
+  },
   data() {
     return {
       adminDrawerShown: true,
@@ -460,11 +415,7 @@ export default {
         }
       },
       avatarFailed: false,
-      internalApps: [],
-      workflowPendingTasks: [],
-      workflowRecentTasks: [],
-      workflowPendingCount: 0,
-      notifTab: 0
+      internalApps: []
     }
   },
   computed: {
@@ -487,36 +438,7 @@ export default {
       return this.pictureUrl || ''
     },
     userInitials () {
-      if (!this.userName) return 'AD'
-      const parts = this.userName.trim().split(' ')
-      if (parts.length === 1) return parts[0].substring(0, 2).toUpperCase()
-      return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase()
-    },
-    readStorageKey () {
-      const uid = (this.$store && this.$store.state && this.$store.state.user && this.$store.state.user.id) || 0
-      return `detran_wf_read_notifs_${uid}`
-    },
-    allNotificationTasks () {
-      const map = new Map()
-      for (const t of (this.workflowPendingTasks || [])) {
-        if (t && t.id) map.set(t.id, { ...t, isPending: true })
-      }
-      for (const t of (this.workflowRecentTasks || [])) {
-        if (t && t.id && !map.has(t.id)) map.set(t.id, { ...t, isPending: false })
-      }
-      const merged = Array.from(map.values())
-      merged.sort((a, b) => new Date(b.updatedAt || b.createdAt || 0) - new Date(a.updatedAt || a.createdAt || 0))
-      return merged
-    },
-    filteredNotificationTasks () {
-      const list = this.allNotificationTasks
-      if (this.notifTab === 1) {
-        return list.filter(t => t.state !== 'published')
-      }
-      if (this.notifTab === 2) {
-        return list.filter(t => t.state === 'published' || t.type === 'news')
-      }
-      return list
+      return getUserInitials(this.userName, 'AD', 2)
     },
     currentSectionTitle () {
       const path = this.$route.path
@@ -541,12 +463,22 @@ export default {
         '/security': 'Políticas de Segurança',
         '/ssl': 'Certificados SSL / TLS',
         '/system': 'Informações do Sistema',
-        '/utilities': 'Utilitários e Manutenção'
+        '/utilities': 'Utilitários e Manutenção',
+        '/apps': 'Aplicações & Portal',
+        '/sectors': 'Setores & Unidades'
       }
       return titles[path] || 'Painel de Controle'
     }
   },
   router,
+  watch: {
+    '$route.path' (newPath) {
+      trackTelemetryPageView(`Admin: ${this.pageTitle}`, `/a${newPath || ''}`, {
+        appSection: 'admin',
+        adminSection: newPath || '/'
+      })
+    }
+  },
   created() {
     this.$store.commit('page/SET_MODE', 'admin')
   },
@@ -559,11 +491,6 @@ export default {
         }
       })
       .catch(() => {})
-
-    this.fetchWorkflowPendingCount()
-    this.$root.$on('workflowRefreshTasks', () => {
-      this.fetchWorkflowPendingCount()
-    })
   },
   methods: {
     hasPermission(prm) {
@@ -574,49 +501,6 @@ export default {
       } else {
         return _.includes(this.permissions, prm)
       }
-    },
-    getReadNotificationsMap () {
-      try {
-        return JSON.parse(localStorage.getItem(this.readStorageKey) || '{}')
-      } catch (e) {
-        return {}
-      }
-    },
-    isNotificationRead (task) {
-      if (!task || !task.id) return true
-      const readMap = this.getReadNotificationsMap()
-      const readTimestamp = readMap[task.id]
-      if (!readTimestamp) return false
-      if (task.updatedAt) {
-        return new Date(readTimestamp).getTime() >= new Date(task.updatedAt).getTime()
-      }
-      return true
-    },
-    markNotificationRead (task) {
-      if (!task || !task.id) return
-      const readMap = this.getReadNotificationsMap()
-      readMap[task.id] = task.updatedAt || new Date().toISOString()
-      try {
-        localStorage.setItem(this.readStorageKey, JSON.stringify(readMap))
-      } catch (e) {}
-      this.updateUnreadCount()
-    },
-    markAllNotificationsRead () {
-      const readMap = this.getReadNotificationsMap()
-      const allTasks = this.allNotificationTasks
-      for (const t of allTasks) {
-        if (t && t.id) {
-          readMap[t.id] = t.updatedAt || new Date().toISOString()
-        }
-      }
-      try {
-        localStorage.setItem(this.readStorageKey, JSON.stringify(readMap))
-      } catch (e) {}
-      this.workflowPendingCount = 0
-    },
-    updateUnreadCount () {
-      const unreadPending = (this.workflowPendingTasks || []).filter(t => !this.isNotificationRead(t))
-      this.workflowPendingCount = unreadPending.length
     },
     goToProfile () {
       window.location.assign('/p')
@@ -631,44 +515,6 @@ export default {
         this.$store.commit('user/CLEAR_AUTH')
       }
       window.location.assign('/logout')
-    },
-    async fetchWorkflowPendingCount () {
-      try {
-        const result = await this.$apollo.query({
-          query: gql`
-            query {
-              workflow {
-                pendingTasks {
-                  id
-                  title
-                  path
-                  state
-                  authorName
-                  lastComment
-                  createdAt
-                  updatedAt
-                }
-                drafts(limit: 15) {
-                  id
-                  title
-                  path
-                  state
-                  authorName
-                  lastComment
-                  createdAt
-                  updatedAt
-                }
-              }
-            }
-          `,
-          fetchPolicy: 'network-only'
-        })
-        const tasks = (result && result.data && result.data.workflow && result.data.workflow.pendingTasks) || []
-        const recent = (result && result.data && result.data.workflow && result.data.workflow.drafts) || []
-        this.workflowPendingTasks = tasks
-        this.workflowRecentTasks = recent
-        this.updateUnreadCount()
-      } catch (e) {}
     }
   },
   apollo: {
@@ -757,8 +603,8 @@ export default {
     display: flex;
     align-items: center;
     justify-content: center;
-    padding: 0 1rem;
-    height: 80px;
+    padding: 0 0.85rem;
+    height: 60px;
     position: relative;
     border-bottom: none !important;
     overflow: hidden;
@@ -766,7 +612,7 @@ export default {
   }
 
   .detran-sidebar__logo {
-    height: 80px;
+    height: 60px;
     display: flex;
     align-items: center;
     justify-content: center;
@@ -787,8 +633,8 @@ export default {
   }
 
   .detran-sidebar__logo-img {
-    max-height: 38px;
-    max-width: 155px;
+    max-height: 32px;
+    max-width: 140px;
     width: auto;
     height: auto;
     margin: 0 auto;
@@ -831,6 +677,18 @@ export default {
       justify-content: center !important;
       width: 100% !important;
     }
+    .v-list.detran-admin-nav-list,
+    .v-list {
+      padding: 0.25rem 0.5rem !important;
+    }
+    .v-list-item {
+      justify-content: center !important;
+      padding: 0.25rem !important;
+      .v-list-item__icon,
+      .v-avatar.v-list-item__avatar {
+        margin: 0 !important;
+      }
+    }
     .admin-sidebar-footer {
       justify-content: center !important;
       padding: 0.75rem 0.5rem !important;
@@ -852,7 +710,7 @@ export default {
   .admin-sidebar__toggle {
     position: absolute !important;
     right: -12px !important;
-    top: 36px !important;
+    top: 18px !important;
     width: 24px !important;
     height: 24px !important;
     background: $detran-500 !important;
@@ -891,16 +749,22 @@ export default {
   // Seções da Sidebar
   .detran-sidebar__section-label {
     font-family: $font-family-base !important;
-    font-size: 0.6875rem !important;
+    font-size: 0.625rem !important;
     font-weight: 700 !important;
     text-transform: uppercase !important;
-    letter-spacing: 0.1em !important;
-    color: rgba(255, 255, 255, 0.60) !important;
-    padding: 0 1rem !important;
-    margin: 0.75rem 0 0.5rem !important;
-    max-height: 30px;
+    letter-spacing: 0.09em !important;
+    color: rgba(255, 255, 255, 0.54) !important;
+    padding: 0 0.55rem !important;
+    margin: 0.5rem 0 0.2rem !important;
+    line-height: 1.2 !important;
     overflow: hidden;
     white-space: nowrap;
+
+    &:not(:first-child) {
+      margin-top: 0.55rem !important;
+      padding-top: 0.55rem !important;
+      border-top: 1px solid rgba(255, 255, 255, 0.09) !important;
+    }
   }
 
   .v-divider {
@@ -908,56 +772,64 @@ export default {
     margin: 4px 0 !important;
   }
 
-  .v-list.detran-admin-nav-list {
+  .v-list.detran-admin-nav-list,
+  .v-list {
     background: transparent !important;
-    padding: 0.5rem 1rem !important;
+    padding: 0.25rem 0.65rem 0.75rem !important;
   }
 
-  // Itens de navegação — padronizados com o Portal
+  // Itens de navegação compactos e organizados
   .v-list-item {
     display: flex !important;
     align-items: center !important;
-    border-radius: 12px !important;
-    margin: 2px 0 !important;
-    padding: 0.625rem 0.75rem !important;
-    min-height: 42px !important;
+    border-radius: 9px !important;
+    margin: 1px 0 !important;
+    padding: 0.2rem 0.55rem !important;
+    min-height: 32px !important;
     color: #cce0d2 !important;
-    transition: background 0.2s ease,
-                color 0.2s ease,
-                transform 0.2s ease !important;
+    transition: background 0.18s ease,
+                color 0.18s ease,
+                transform 0.18s ease !important;
 
     .v-list-item__title {
       font-family: $font-family-base !important;
-      font-size: 0.9375rem !important;
+      font-size: 0.8125rem !important;
       font-weight: 500 !important;
+      line-height: 1.25 !important;
       color: #cce0d2 !important;
       letter-spacing: normal !important;
-      transition: color 0.25s ease !important;
+      transition: color 0.2s ease !important;
     }
 
     .v-list-item__icon,
     .v-avatar.v-list-item__avatar {
-      margin-right: 8px !important;
-      min-width: 24px !important;
+      width: 20px !important;
+      height: 20px !important;
+      min-width: 20px !important;
+      margin: 0 8px 0 0 !important;
 
       .v-icon {
         color: #cce0d2 !important;
-        font-size: 19px !important;
-        transition: color 0.25s ease, transform 0.25s ease !important;
+        font-size: 16px !important;
+        transition: color 0.2s ease, transform 0.2s ease !important;
       }
+    }
+
+    .v-list-item__action {
+      margin: 0 0 0 6px !important;
     }
 
     &:hover {
       background-color: rgba(255, 255, 255, 0.10) !important;
       color: #ffffff !important;
-      transform: translateX(4px);
+      transform: translateX(2px);
 
       .v-list-item__title {
         color: #ffffff !important;
       }
       .v-icon {
         color: #ffffff !important;
-        transform: scale(1.1);
+        transform: scale(1.06);
       }
     }
 
@@ -968,7 +840,7 @@ export default {
       background-color: rgba(255, 255, 255, 0.15) !important;
       backdrop-filter: blur(12px) !important;
       -webkit-backdrop-filter: blur(12px) !important;
-      box-shadow: 0 4px 15px rgba(0, 0, 0, 0.10) !important;
+      box-shadow: 0 3px 10px rgba(0, 0, 0, 0.10) !important;
       color: #ffffff !important;
 
       .v-list-item__title {
@@ -990,39 +862,47 @@ export default {
   .detran-chip-count {
     background-color: rgba(255, 255, 255, 0.15) !important;
     color: #ffffff !important;
-    font-size: 0.6875rem !important;
+    font-size: 0.65rem !important;
     font-weight: 600 !important;
-    height: 18px !important;
+    height: 17px !important;
+    min-width: 20px !important;
     padding: 0 6px !important;
     border-radius: 9999px !important;
   }
 
   // Grupos expansíveis
   .v-list-group {
-    margin: 2px 0 !important;
+    margin: 1px 0 !important;
 
     .v-list-group__header {
-      border-radius: 12px !important;
-      padding: 0.625rem 0.75rem !important;
-      min-height: 42px !important;
+      border-radius: 9px !important;
+      padding: 0 0.55rem !important;
+      min-height: 32px !important;
       color: #cce0d2 !important;
+
+      .v-list-item {
+        min-height: 30px !important;
+        padding: 0.15rem 0 !important;
+        margin: 0 !important;
+      }
 
       &:hover {
         background-color: rgba(255, 255, 255, 0.10) !important;
       }
     }
-    .v-list-group__header__append-icon .v-icon {
-      color: rgba(255, 255, 255, 0.40) !important;
-      font-size: 16px !important;
+    .v-list-group__header__append-icon {
+      margin: 0 !important;
+      min-width: 20px !important;
+
+      .v-icon {
+        color: rgba(255, 255, 255, 0.45) !important;
+        font-size: 15px !important;
+      }
     }
     .v-list-group__items .v-list-item {
-      padding-left: 1.5rem !important;
+      padding-left: 1.75rem !important;
+      min-height: 30px !important;
     }
-  }
-
-  .v-list {
-    background: transparent !important;
-    padding: 0.5rem 1rem !important;
   }
 }
 

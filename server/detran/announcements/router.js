@@ -3,7 +3,10 @@ const DetranAnnouncement = require('../../models/detranAnnouncement')
 const DetranAnnouncementAck = require('../../models/detranAnnouncementAck')
 const DetranAnnouncementReaction = require('../../models/detranAnnouncementReaction')
 const DetranAnnouncementVote = require('../../models/detranAnnouncementVote')
+const DetranSector = require('../../models/detranSector')
+const User = require('../../models/users')
 const { logSecurityAuditEvent, extractClientIp } = require('../../helpers/security-audit-logger')
+const { logUserActivity } = require('../../helpers/user-activity-logger')
 const {
   ANNOUNCEMENT_CATEGORIES,
   ALLOWED_REACTIONS,
@@ -14,6 +17,8 @@ const {
   sanitizeAnnouncementInput,
   buildReactionsState,
   buildPollState,
+  buildAnnouncementEngagementReport,
+  buildSenderOptions,
   sortAnnouncements
 } = require('./service')
 
@@ -26,6 +31,19 @@ function getAuthenticatedUser(req) {
   return req.user
 }
 
+function isUniqueConstraintError(err) {
+  if (!err) return false
+  if (err.name === 'UniqueViolationError') return true
+  if (err.code === 'SQLITE_CONSTRAINT' || err.code === '23505') return true
+  if (err.nativeError && (err.nativeError.code === 'SQLITE_CONSTRAINT' || err.nativeError.code === '23505')) {
+    return true
+  }
+  if (typeof err.message === 'string' && /UNIQUE constraint failed|duplicate key value violates unique constraint/i.test(err.message)) {
+    return true
+  }
+  return false
+}
+
 function serializeAnnouncement(row, evaluation, extras, canManage) {
   const { acknowledged, ackCount, reactions, userReactions, poll } = extras
   const base = {
@@ -36,6 +54,7 @@ function serializeAnnouncement(row, evaluation, extras, canManage) {
     senderLabel: row.senderLabel || 'Comunicação Interna',
     senderRole: row.senderRole || '',
     requireAck: Boolean(row.requireAck || row.category === ANNOUNCEMENT_CATEGORIES.URGENT_MAX),
+    isFeatured: Boolean(row.isFeatured),
     isActive: Boolean(row.isActive),
     startsAt: row.startsAt || null,
     endsAt: row.endsAt || null,
@@ -155,6 +174,118 @@ router.get('/', async (req, res) => {
 })
 
 /**
+ * GET /api/detran/announcements/sender-options
+ * Lists active users holding publisher permission (`publish:comunicados` / `manage:system`)
+ * and active sectors from `detranSectors` for strict selection in the announcement editor.
+ */
+router.get('/sender-options', async (req, res) => {
+  const user = getAuthenticatedUser(req)
+  if (!user) {
+    return res.status(401).json({ ok: false, error: 'Autenticação necessária.' })
+  }
+  if (!canPublishAnnouncements(user)) {
+    return res.status(403).json({ ok: false, error: 'Permissão publish:comunicados necessária.' })
+  }
+
+  try {
+    const [users, sectors] = await Promise.all([
+      User.query()
+        .select('id', 'name', 'email', 'jobTitle', 'location', 'isActive')
+        .where('isActive', true)
+        .whereNot('id', 2)
+        .withGraphFetched('groups'),
+      DetranSector.query()
+        .where('isActive', true)
+        .orderBy('sortOrder', 'asc')
+        .orderBy('name', 'asc')
+    ])
+
+    const { senders, sectors: normalizedSectors, roles } = buildSenderOptions({ users, sectors })
+    return res.json({ ok: true, senders, sectors: normalizedSectors, roles })
+  } catch (err) {
+    return res.status(500).json({ ok: false, error: 'Erro ao carregar publicadores e setores cadastrados.' })
+  }
+})
+
+/**
+ * GET /api/detran/announcements/:id/engagement
+ * Returns engagement details (acks, reactions, and strictly anonymous poll results/participants)
+ * for users with `publish:comunicados` or `manage:system`.
+ */
+router.get('/:id/engagement', async (req, res) => {
+  const user = getAuthenticatedUser(req)
+  if (!user) {
+    return res.status(401).json({ ok: false, error: 'Autenticação necessária.' })
+  }
+  if (!canPublishAnnouncements(user)) {
+    return res.status(403).json({ ok: false, error: 'Permissão publish:comunicados necessária para consultar engajamento.' })
+  }
+
+  const id = Number(req.params.id)
+  if (!Number.isInteger(id) || id <= 0) {
+    return res.status(400).json({ ok: false, error: 'ID inválido.' })
+  }
+
+  try {
+    const row = await DetranAnnouncement.query().findById(id)
+    if (!row) {
+      return res.status(404).json({ ok: false, error: 'Comunicado não encontrado.' })
+    }
+
+    const evaluation = evaluateRecurrenceWindow(row, new Date())
+    const [ackRows, reactionRows, voteRows] = await Promise.all([
+      DetranAnnouncementAck.query().where({ announcementId: id }),
+      DetranAnnouncementReaction.query().where({ announcementId: id }),
+      DetranAnnouncementVote.query().where({ announcementId: id })
+    ])
+
+    const userIdSet = new Set()
+    ackRows.forEach(a => userIdSet.add(Number(a.userId)))
+    reactionRows.forEach(r => userIdSet.add(Number(r.userId)))
+    voteRows.forEach(v => userIdSet.add(Number(v.userId)))
+    const userIds = Array.from(userIdSet).filter(uid => Number.isInteger(uid) && uid > 0)
+
+    const usersById = new Map()
+    if (userIds.length > 0) {
+      const userRows = await User.query()
+        .select('id', 'name', 'email', 'jobTitle')
+        .whereIn('id', userIds)
+      userRows.forEach(u => {
+        usersById.set(Number(u.id), u)
+      })
+    }
+
+    const report = buildAnnouncementEngagementReport({
+      announcement: row,
+      evaluation,
+      ackRows,
+      reactionRows,
+      voteRows,
+      usersById
+    })
+
+    logSecurityAuditEvent({
+      req,
+      event: 'ANNOUNCEMENT_ENGAGEMENT_VIEWED',
+      actorId: user.id,
+      actorEmail: user.email,
+      ip: extractClientIp(req),
+      target: `announcement:${id}`,
+      outcome: 'success',
+      details: {
+        ackCount: report.summary.ackCountTotal,
+        reactionCount: report.summary.reactionCount,
+        pollVoteCount: report.summary.pollVoteCount
+      }
+    })
+
+    return res.json({ ok: true, report })
+  } catch (err) {
+    return res.status(500).json({ ok: false, error: 'Erro ao carregar relatório de engajamento.' })
+  }
+})
+
+/**
  * POST /api/detran/announcements/:id/ack
  * Acknowledge an announcement for its current recurrence cycle.
  */
@@ -178,25 +309,52 @@ router.post('/:id/ack', async (req, res) => {
     const evaluation = evaluateRecurrenceWindow(row, new Date())
     const cycleKey = evaluation.cycleKey || 'single'
 
-    const existing = await DetranAnnouncementAck.query()
-      .where({
-        announcementId: id,
-        userId: Number(user.id),
-        cycleKey
-      })
-      .first()
+    const { alreadyAcked, totalAcks } = await DetranAnnouncement.transaction(async trx => {
+      const existing = await DetranAnnouncementAck.query(trx)
+        .where({
+          announcementId: id,
+          userId: Number(user.id),
+          cycleKey
+        })
+        .first()
 
-    if (!existing) {
-      await DetranAnnouncementAck.query().insert({
-        announcementId: id,
-        userId: Number(user.id),
-        cycleKey
-      })
-    }
+      let existed = Boolean(existing)
+      if (!existing) {
+        try {
+          await DetranAnnouncementAck.query(trx).insert({
+            announcementId: id,
+            userId: Number(user.id),
+            cycleKey
+          })
+        } catch (err) {
+          if (!isUniqueConstraintError(err)) throw err
+          existed = true
+        }
+      }
 
-    const totalAcks = await DetranAnnouncementAck.query()
-      .where({ announcementId: id, cycleKey })
-      .resultSize()
+      const count = await DetranAnnouncementAck.query(trx)
+        .where({ announcementId: id, cycleKey })
+        .resultSize()
+
+      return { alreadyAcked: existed, totalAcks: count }
+    })
+
+    logUserActivity({
+      req,
+      user,
+      event: 'ANNOUNCEMENT_ACKNOWLEDGED',
+      category: 'announcement',
+      action: 'ack',
+      outcome: 'success',
+      target: `announcement:${id}`,
+      details: {
+        announcementId: id,
+        title: row.title,
+        category: row.category,
+        cycleKey,
+        alreadyAcked
+      }
+    })
 
     return res.json({ ok: true, id, cycleKey, ackCount: totalAcks })
   } catch (err) {
@@ -226,22 +384,52 @@ router.post('/:id/react', async (req, res) => {
       return res.status(404).json({ ok: false, error: 'Comunicado não encontrado.' })
     }
 
-    const existing = await DetranAnnouncementReaction.query()
-      .where({ announcementId: id, userId: Number(user.id), emoji })
-      .first()
+    const { toggle, rows } = await DetranAnnouncement.transaction(async trx => {
+      const existing = await DetranAnnouncementReaction.query(trx)
+        .where({ announcementId: id, userId: Number(user.id), emoji })
+        .first()
 
-    if (existing) {
-      await DetranAnnouncementReaction.query().deleteById(existing.id)
-    } else {
-      await DetranAnnouncementReaction.query().insert({
-        announcementId: id,
-        userId: Number(user.id),
-        emoji
-      })
-    }
+      let nextToggle
+      if (existing) {
+        await DetranAnnouncementReaction.query(trx).deleteById(existing.id)
+        nextToggle = 'removed'
+      } else {
+        try {
+          await DetranAnnouncementReaction.query(trx).insert({
+            announcementId: id,
+            userId: Number(user.id),
+            emoji
+          })
+          nextToggle = 'added'
+        } catch (err) {
+          if (!isUniqueConstraintError(err)) throw err
+          nextToggle = 'added'
+        }
+      }
 
-    const rows = await DetranAnnouncementReaction.query().where({ announcementId: id })
+      const nextRows = await DetranAnnouncementReaction.query(trx).where({ announcementId: id })
+      return { toggle: nextToggle, rows: nextRows }
+    })
+
     const { reactions, userReactions } = buildReactionsState(rows, user.id)
+
+    logUserActivity({
+      req,
+      user,
+      event: 'ANNOUNCEMENT_REACTED',
+      category: 'announcement',
+      action: 'react',
+      outcome: 'success',
+      target: `announcement:${id}`,
+      details: {
+        announcementId: id,
+        title: row.title,
+        category: row.category,
+        emoji,
+        toggle
+      }
+    })
+
     return res.json({ ok: true, id, reactions, userReactions })
   } catch (err) {
     return res.status(500).json({ ok: false, error: 'Erro ao atualizar reação.' })
@@ -275,25 +463,61 @@ router.post('/:id/vote', async (req, res) => {
       return res.status(400).json({ ok: false, error: 'Opção de enquete inexistente.' })
     }
 
-    const existing = await DetranAnnouncementVote.query()
-      .where({ announcementId: id, userId: Number(user.id) })
-      .first()
+    const { changedVote, votes } = await DetranAnnouncement.transaction(async trx => {
+      const existing = await DetranAnnouncementVote.query(trx)
+        .where({ announcementId: id, userId: Number(user.id) })
+        .first()
 
-    if (existing) {
-      await DetranAnnouncementVote.query().patchAndFetchById(existing.id, {
-        optionId,
-        votedAt: new Date().toISOString()
-      })
-    } else {
-      await DetranAnnouncementVote.query().insert({
-        announcementId: id,
-        userId: Number(user.id),
-        optionId
-      })
-    }
+      let wasUpdate = Boolean(existing)
+      if (existing) {
+        await DetranAnnouncementVote.query(trx).patchAndFetchById(existing.id, {
+          optionId,
+          votedAt: new Date().toISOString()
+        })
+      } else {
+        try {
+          await DetranAnnouncementVote.query(trx).insert({
+            announcementId: id,
+            userId: Number(user.id),
+            optionId
+          })
+        } catch (err) {
+          if (!isUniqueConstraintError(err)) throw err
+          const raced = await DetranAnnouncementVote.query(trx)
+            .where({ announcementId: id, userId: Number(user.id) })
+            .first()
+          if (!raced) throw err
+          await DetranAnnouncementVote.query(trx).patchAndFetchById(raced.id, {
+            optionId,
+            votedAt: new Date().toISOString()
+          })
+          wasUpdate = true
+        }
+      }
 
-    const votes = await DetranAnnouncementVote.query().where({ announcementId: id })
+      const nextVotes = await DetranAnnouncementVote.query(trx).where({ announcementId: id })
+      return { changedVote: wasUpdate, votes: nextVotes }
+    })
+
     const poll = buildPollState(row.pollOptions, votes, user.id)
+
+    logUserActivity({
+      req,
+      user,
+      event: 'ANNOUNCEMENT_POLL_VOTED',
+      category: 'announcement',
+      action: 'vote',
+      outcome: 'success',
+      target: `announcement:${id}`,
+      details: {
+        announcementId: id,
+        title: row.title,
+        category: row.category,
+        optionId,
+        changedVote
+      }
+    })
+
     return res.json({ ok: true, id, poll })
   } catch (err) {
     return res.status(500).json({ ok: false, error: 'Erro ao computar voto.' })
@@ -321,6 +545,7 @@ router.post('/', async (req, res) => {
     })
 
     logSecurityAuditEvent({
+      req,
       event: 'ANNOUNCEMENT_CREATED',
       actorId: user.id,
       actorEmail: user.email,
@@ -330,6 +555,7 @@ router.post('/', async (req, res) => {
       details: {
         category: created.category,
         requireAck: created.requireAck,
+        isFeatured: Boolean(created.isFeatured),
         recurrenceType: created.recurrenceType,
         senderLabel: created.senderLabel
       }
@@ -379,6 +605,7 @@ router.put('/:id', async (req, res) => {
     const updated = await DetranAnnouncement.query().patchAndFetchById(id, clean)
 
     logSecurityAuditEvent({
+      req,
       event: 'ANNOUNCEMENT_UPDATED',
       actorId: user.id,
       actorEmail: user.email,
@@ -388,6 +615,7 @@ router.put('/:id', async (req, res) => {
       details: {
         category: updated.category,
         isActive: updated.isActive,
+        isFeatured: Boolean(updated.isFeatured),
         recurrenceType: updated.recurrenceType
       }
     })
@@ -435,6 +663,7 @@ router.delete('/:id', async (req, res) => {
     await DetranAnnouncement.query().patchAndFetchById(id, { isActive: false })
 
     logSecurityAuditEvent({
+      req,
       event: 'ANNOUNCEMENT_ARCHIVED',
       actorId: user.id,
       actorEmail: user.email,

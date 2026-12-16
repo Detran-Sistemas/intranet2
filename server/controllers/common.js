@@ -12,36 +12,79 @@ const qs = require('querystring')
 
 const tmplCreateRegex = /^[0-9]+(,[0-9]+)?$/
 const appsCatalog = require('../detran/apps/catalog')
+const appsRouter = require('../detran/apps/router')
+const portalRouter = require('../detran/apps/portal-router')
 const { isDraftAuthor, hydrateDraftAuthorEmail } = require('../detran/workflow/use-cases')
 const { redactAuthorFields } = require('../detran/author-visibility')
 const announcementsRouter = require('../detran/announcements/router')
+const sectorsRouter = require('../detran/sectors/router')
+const { profileRouter, birthdaysRouter } = require('../detran/profile/router')
 const { canPublishAnnouncements } = require('../detran/announcements/service')
+const { logUserActivity } = require('../helpers/user-activity-logger')
 
 // -------------------------------------------------------------
 // Interceptor Global de Redirecionamento Satélite (?returnApp=)
 // -------------------------------------------------------------
-router.use((req, res, next) => {
+router.use(async (req, res, next) => {
   // Evita reentrância em rotas de autenticação ou APIs
   if (req.path === '/login' || req.path.startsWith('/login/') || req.path.startsWith('/api/')) {
     return next()
   }
-  if (req.query && req.query.returnApp && appsCatalog.isValidAppId(req.query.returnApp)) {
-    const app = appsCatalog.getApp(req.query.returnApp)
-    // Se o utilizador já estiver autenticado na Intranet, redireciona imediatamente com login_hint
-    if (req.user && req.user.id !== 2 && appsCatalog.hasAccess(app, req.user)) {
-      return res.redirect(appsCatalog.buildSsoUrl(app, req.user))
+  try {
+    if (req.query && req.query.returnApp) {
+      await appsCatalog.ensureInitialized()
+      if (appsCatalog.isValidAppId(req.query.returnApp)) {
+        const app = appsCatalog.getApp(req.query.returnApp)
+        if (app && app.isComingSoon) {
+          logUserActivity({
+            req,
+            event: 'APP_LAUNCH_BLOCKED',
+            category: 'apps',
+            action: 'blocked',
+            outcome: 'blocked',
+            target: `app:${app.slug || app.id}`,
+            details: {
+              appSlug: app.slug || app.id,
+              appName: app.nome,
+              reason: 'coming_soon',
+              source: 'returnApp'
+            }
+          })
+          return next()
+        }
+        // Se o utilizador já estiver autenticado na Intranet, redireciona imediatamente com login_hint
+        if (req.user && req.user.id !== 2 && appsCatalog.hasAccess(app, req.user)) {
+          logUserActivity({
+            req,
+            event: 'APP_LAUNCHED',
+            category: 'apps',
+            action: 'launch',
+            outcome: 'success',
+            target: `app:${app.slug || app.id}`,
+            details: {
+              appSlug: app.slug || app.id,
+              appName: app.nome,
+              authType: app.authType,
+              source: 'returnApp'
+            }
+          })
+          return res.redirect(appsCatalog.buildSsoUrl(app, req.user))
+        }
+        // Caso não autenticado, armazena em cookie e redireciona para login
+        if (!req.user || req.user.id === 2) {
+          res.cookie('returnApp', req.query.returnApp.trim().toLowerCase(), {
+            maxAge: 15 * 60 * 1000,
+            path: '/',
+            httpOnly: false,
+            sameSite: 'lax',
+            secure: req.secure || req.headers['x-forwarded-proto'] === 'https'
+          })
+          return res.redirect(`/login?returnApp=${encodeURIComponent(req.query.returnApp)}`)
+        }
+      }
     }
-    // Caso não autenticado, armazena em cookie e redireciona para login
-    if (!req.user || req.user.id === 2) {
-      res.cookie('returnApp', req.query.returnApp.trim().toLowerCase(), {
-        maxAge: 15 * 60 * 1000,
-        path: '/',
-        httpOnly: false,
-        sameSite: 'lax',
-        secure: req.secure || req.headers['x-forwarded-proto'] === 'https'
-      })
-      return res.redirect(`/login?returnApp=${encodeURIComponent(req.query.returnApp)}`)
-    }
+  } catch (err) {
+    return next()
   }
   next()
 })
@@ -49,9 +92,23 @@ router.use((req, res, next) => {
 /**
  * Catálogo de Aplicações Satélites - Launch / SSO Start
  */
-router.get(['/apps/:appId', '/sso/:appId'], (req, res, next) => {
+router.get(['/apps/:appId', '/sso/:appId'], async (req, res, next) => {
+  try {
+    await appsCatalog.ensureInitialized()
+  } catch (err) {
+    // Fallback para catálogo em memória/config
+  }
   const appId = req.params.appId
   if (!appsCatalog.isValidAppId(appId)) {
+    logUserActivity({
+      req,
+      event: 'APP_LAUNCH_BLOCKED',
+      category: 'apps',
+      action: 'blocked',
+      outcome: 'blocked',
+      target: `app:${appId}`,
+      details: { appSlug: appId, reason: 'invalid_app' }
+    })
     return res.redirect('/apps')
   }
   const app = appsCatalog.getApp(appId)
@@ -66,40 +123,100 @@ router.get(['/apps/:appId', '/sso/:appId'], (req, res, next) => {
     return res.redirect(`/login?returnApp=${encodeURIComponent(appId)}`)
   }
   if (!appsCatalog.hasAccess(app, req.user)) {
+    logUserActivity({
+      req,
+      event: 'APP_LAUNCH_BLOCKED',
+      category: 'apps',
+      action: 'blocked',
+      outcome: 'blocked',
+      statusCode: 403,
+      target: `app:${app.slug || app.id}`,
+      details: { appSlug: app.slug || app.id, appName: app.nome, reason: 'unauthorized' }
+    })
     _.set(res.locals, 'pageMeta.title', 'Acesso Restrito')
     return res.status(403).render('unauthorized', { action: 'view' })
   }
+  if (app.isComingSoon) {
+    logUserActivity({
+      req,
+      event: 'APP_LAUNCH_BLOCKED',
+      category: 'apps',
+      action: 'blocked',
+      outcome: 'blocked',
+      target: `app:${app.slug || app.id}`,
+      details: { appSlug: app.slug || app.id, appName: app.nome, reason: 'coming_soon' }
+    })
+    return res.redirect(`/apps?comingSoon=${encodeURIComponent(app.slug || app.id || appId)}`)
+  }
+  logUserActivity({
+    req,
+    event: 'APP_LAUNCHED',
+    category: 'apps',
+    action: 'launch',
+    outcome: 'success',
+    target: `app:${app.slug || app.id}`,
+    details: {
+      appSlug: app.slug || app.id,
+      appName: app.nome,
+      authType: app.authType,
+      openInNewTab: Boolean(app.openInNewTab),
+      source: 'hub_launch'
+    }
+  })
   return res.redirect(appsCatalog.buildSsoUrl(app, req.user))
 })
 
 /**
  * Painel / Hub de Aplicações Satélites
  */
-router.get(['/apps', '/apps/'], (req, res, next) => {
+router.get(['/apps', '/apps/'], async (req, res, next) => {
   if (!req.user || req.user.id === 2) {
     return res.redirect('/login')
   }
+  try {
+    await appsCatalog.ensureInitialized()
+  } catch (err) {
+    // Fallback para catálogo em memória/config
+  }
   _.set(res.locals, 'pageMeta.title', 'Painel de Aplicações Corporativas')
   const userApps = appsCatalog.listUserApps(req.user)
+  const canManageApps = Boolean(req.user && (Number(req.user.id) === 1 || WIKI.auth.checkAccess(req.user, ['manage:system'])))
+  const comingSoonBlocked = req.query && typeof req.query.comingSoon === 'string' ? req.query.comingSoon.trim() : ''
+  logUserActivity({
+    req,
+    event: 'APPS_HUB_VIEWED',
+    category: 'apps',
+    action: 'view',
+    outcome: 'success',
+    statusCode: 200,
+    target: 'apps_hub',
+    details: {
+      appsCount: userApps.length,
+      comingSoonBlocked: comingSoonBlocked || null
+    }
+  })
   res.set('Cache-Control', 'no-cache, no-store, must-revalidate')
-  res.render('apps', { apps: userApps, tenantId: appsCatalog.getTenantId() })
+  res.render('apps', {
+    apps: userApps,
+    tenantId: appsCatalog.getTenantId(),
+    canManageApps,
+    comingSoonBlocked
+  })
 })
 
 /**
- * API REST para Listagem do Catálogo de Aplicações Satélites
+ * API REST para Catálogo de Aplicações e Configurações do Portal
  */
-router.get('/api/detran/apps', (req, res) => {
-  const userApps = appsCatalog.listUserApps(req.user)
-  res.json({
-    tenantId: appsCatalog.getTenantId(),
-    apps: userApps
-  })
-})
+router.use('/api/detran/apps', appsRouter)
+router.use('/api/detran/portal', portalRouter)
 
 /**
  * API REST para Módulo de Comunicados Detran-MG
  */
 router.use('/api/detran/announcements', announcementsRouter)
+router.use('/api/detran/sectors', sectorsRouter)
+router.use('/api/detran/profile', profileRouter)
+router.use('/api/detran/birthdays', birthdaysRouter)
 
 /**
  * Endpoint de CDN para o SDK Corporativo @detran/sso-client (Browser IIFE Bundle)
@@ -159,6 +276,16 @@ router.get(['/a', '/a/*'], (req, res, next) => {
     return res.status(403).render('unauthorized', { action: 'view' })
   }
 
+  logUserActivity({
+    req,
+    event: 'ADMIN_PANEL_VIEWED',
+    category: 'admin',
+    action: 'view',
+    outcome: 'success',
+    statusCode: 200,
+    target: req.path || '/a'
+  })
+
   _.set(res.locals, 'pageMeta.title', 'Admin')
   res.render('admin')
 })
@@ -194,6 +321,21 @@ router.get(['/d', '/d/*'], async (req, res, next) => {
 
   if (page) {
     const fileName = _.last(page.path.split('/')) + '.' + pageHelper.getFileExtension(page.contentType)
+    logUserActivity({
+      req,
+      event: 'PAGE_DOWNLOAD',
+      category: 'navigation',
+      action: 'download',
+      outcome: 'success',
+      statusCode: 200,
+      locale: pageArgs.locale,
+      target: `page:${page.id || page.path}`,
+      details: {
+        path: page.path,
+        versionId: versionId || null,
+        fileName
+      }
+    })
     res.attachment(fileName)
     if (versionId > 0) {
       const pageVersion = await WIKI.models.pageHistory.getVersion({ pageId: page.id, versionId })
@@ -339,6 +481,22 @@ router.get(['/e', '/e/*'], async (req, res, next) => {
     }
   }
 
+  logUserActivity({
+    req,
+    event: 'EDITOR_OPENED',
+    category: 'workflow',
+    action: 'edit',
+    outcome: 'success',
+    statusCode: 200,
+    locale: pageArgs.locale,
+    target: `page:${page.id || pageArgs.path}`,
+    details: {
+      path: pageArgs.path,
+      mode: page.mode,
+      fromTemplate: Boolean(req.query && req.query.from)
+    }
+  })
+
   res.render('editor', { page, injectCode, effectivePermissions })
 })
 
@@ -383,6 +541,17 @@ router.get(['/h', '/h/*'], async (req, res, next) => {
     _.set(res.locals, 'pageMeta.description', page.description)
 
     const safePage = redactAuthorFields(page, Boolean(effectivePermissions.authors && effectivePermissions.authors.view))
+    logUserActivity({
+      req,
+      event: 'PAGE_HISTORY_VIEWED',
+      category: 'navigation',
+      action: 'view',
+      outcome: 'success',
+      statusCode: 200,
+      locale: pageArgs.locale,
+      target: `page:${page.id || page.path}`,
+      details: { path: page.path }
+    })
     res.render('history', { page: safePage, effectivePermissions })
   } else {
     res.redirect(`/${pageArgs.path}`)
@@ -431,8 +600,28 @@ router.get(['/p', '/p/*'], (req, res, next) => {
     return res.status(403).render('unauthorized', { action: 'view' })
   }
 
+  logUserActivity({
+    req,
+    event: 'PROFILE_VIEWED',
+    category: 'profile',
+    action: 'view',
+    outcome: 'success',
+    statusCode: 200,
+    target: `user:${req.user.id}`
+  })
+
   _.set(res.locals, 'pageMeta.title', 'User Profile')
   res.render('profile')
+})
+
+/**
+ * Detran Workflow Alias Redirect (/workflow -> /w)
+ */
+router.get(['/workflow', '/workflow/*'], (req, res) => {
+  const subPath = req.path.replace(/^\/workflow/i, '')
+  const target = `/w${subPath === '/' ? '' : subPath}`
+  const query = !_.isEmpty(req.query) ? `?${qs.stringify(req.query)}` : ''
+  return res.redirect(`${target}${query}`)
 })
 
 /**
@@ -462,6 +651,17 @@ router.get(['/w', '/w/*'], async (req, res, next) => {
   } catch (err) {
     sidebar = []
   }
+
+  logUserActivity({
+    req,
+    event: 'WORKFLOW_PANEL_VIEWED',
+    category: 'workflow',
+    action: 'view',
+    outcome: 'success',
+    statusCode: 200,
+    locale,
+    target: req.path || '/w'
+  })
 
   _.set(res.locals, 'pageMeta.title', 'Governança & Workflow')
   res.set('Cache-Control', 'no-cache, no-store, must-revalidate')
@@ -498,6 +698,17 @@ router.get(['/comunicados', '/comunicados/*'], async (req, res, next) => {
   } catch (err) {
     sidebar = []
   }
+
+  logUserActivity({
+    req,
+    event: 'COMUNICADOS_VIEWED',
+    category: 'announcement',
+    action: 'view',
+    outcome: 'success',
+    statusCode: 200,
+    locale,
+    target: req.path || '/comunicados'
+  })
 
   _.set(res.locals, 'pageMeta.title', 'Comunicados')
   res.set('Cache-Control', 'no-cache, no-store, must-revalidate')
@@ -547,6 +758,17 @@ router.get(['/s', '/s/*'], async (req, res, next) => {
   }
 
   if (page) {
+    logUserActivity({
+      req,
+      event: 'PAGE_SOURCE_VIEWED',
+      category: 'navigation',
+      action: 'view',
+      outcome: 'success',
+      statusCode: 200,
+      locale: pageArgs.locale,
+      target: `page:${page.id || page.path}`,
+      details: { path: page.path, versionId: versionId || null }
+    })
     if (versionId > 0) {
       const pageVersion = await WIKI.models.pageHistory.getVersion({ pageId: page.id, versionId })
       _.set(res.locals, 'pageMeta.title', pageVersion.title)
@@ -602,6 +824,7 @@ router.get('/*', async (req, res, next) => {
   const isPage = (stripExt || pageArgs.path.indexOf('.') === -1)
 
   if (isPage) {
+    const pageViewStartedAt = Date.now()
     if (WIKI.config.lang.namespacing && !pageArgs.explicitLocale) {
       const query = !_.isEmpty(req.query) ? `?${qs.stringify(req.query)}` : ''
       return res.redirect(`/${pageArgs.locale}/${pageArgs.path}${query}`)
@@ -754,6 +977,25 @@ router.get('/*', async (req, res, next) => {
           }
 
           // -> Render legacy view
+          logUserActivity({
+            req,
+            event: 'PAGE_VIEW',
+            category: 'navigation',
+            action: 'view',
+            outcome: 'success',
+            statusCode: 200,
+            locale: page.localeCode,
+            durationMs: Date.now() - pageViewStartedAt,
+            target: `page:${page.id || page.path}`,
+            details: {
+              path: page.path,
+              pageTitle: page.title || '',
+              isHome: page.path === 'home',
+              isDraftPreview: isSynthesizedDraft,
+              isLegacy: true,
+              tags: Array.isArray(page.tags) ? page.tags : []
+            }
+          })
           res.render('legacy/page', {
             page,
             sidebar,
@@ -807,6 +1049,25 @@ router.get('/*', async (req, res, next) => {
 
           // -> Render view
           const safePage = redactAuthorFields(page, Boolean(effectivePermissions.authors && effectivePermissions.authors.view))
+          logUserActivity({
+            req,
+            event: 'PAGE_VIEW',
+            category: 'navigation',
+            action: 'view',
+            outcome: 'success',
+            statusCode: 200,
+            locale: page.localeCode,
+            durationMs: Date.now() - pageViewStartedAt,
+            target: `page:${page.id || page.path}`,
+            details: {
+              path: page.path,
+              pageTitle: page.title || '',
+              isHome: page.path === 'home',
+              isDraftPreview: isSynthesizedDraft,
+              isLegacy: false,
+              tags: Array.isArray(page.tags) ? page.tags : []
+            }
+          })
           res.set('Cache-Control', 'no-cache, no-store, must-revalidate')
           res.render('page', {
             page: safePage,
@@ -819,9 +1080,40 @@ router.get('/*', async (req, res, next) => {
           })
         }
       } else if (pageArgs.path === 'home') {
+        logUserActivity({
+          req,
+          event: 'PAGE_VIEW',
+          category: 'navigation',
+          action: 'view',
+          outcome: 'success',
+          statusCode: 200,
+          locale: pageArgs.locale,
+          durationMs: Date.now() - pageViewStartedAt,
+          target: 'page:home',
+          details: {
+            path: 'home',
+            pageTitle: 'Welcome',
+            isHome: true
+          }
+        })
         _.set(res.locals, 'pageMeta.title', 'Welcome')
         res.render('welcome', { locale: pageArgs.locale })
       } else {
+        logUserActivity({
+          req,
+          event: 'PAGE_NOT_FOUND',
+          category: 'navigation',
+          action: 'view',
+          outcome: 'blocked',
+          statusCode: 404,
+          locale: pageArgs.locale,
+          durationMs: Date.now() - pageViewStartedAt,
+          target: `page:${pageArgs.path}`,
+          details: {
+            path: pageArgs.path,
+            canCreate: Boolean(canWriteDraft && Boolean(pageArgs.path) && !pageHelper.isReservedPath(pageArgs.path))
+          }
+        })
         _.set(res.locals, 'pageMeta.title', 'Page Not Found')
         if (canWriteDraft && Boolean(pageArgs.path) && !pageHelper.isReservedPath(pageArgs.path)) {
           res.status(404).render('new', { path: pageArgs.path, locale: pageArgs.locale })

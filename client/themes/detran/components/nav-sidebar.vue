@@ -280,6 +280,7 @@ import { get } from 'vuex-pathify'
 import gql from 'graphql-tag'
 import NavTreeItem from './nav-tree-item.vue'
 import { broadcastLogout } from '../../../modules/auth-sync'
+import { getUserInitials } from '../../../helpers/detran-profile'
 
 const browseQuery = gql`
   query($path: String, $parent: Int, $locale: String!, $mode: PageTreeMode!) {
@@ -376,11 +377,7 @@ export default {
       return 'Analista de Sistemas'
     },
     userInitials () {
-      const name = this.userName || ''
-      const parts = name.trim().split(/\s+/).filter(Boolean)
-      if (parts.length === 0) return 'D'
-      if (parts.length === 1) return parts[0].charAt(0).toUpperCase()
-      return (parts[0].charAt(0) + parts[parts.length - 1].charAt(0)).toUpperCase()
+      return getUserInitials(this.userName, 'D')
     },
     computedApps () {
       if (this.internalApps && this.internalApps.length > 0) {

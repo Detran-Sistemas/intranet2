@@ -47,6 +47,10 @@
         //- Rodapé Institucional
         .detran-feedback-footer
           span Governo do Estado de Minas Gerais • Departamento de Trânsito • Coordenadoria de Inovação
+          img.detran-feedback-footer__crest(
+            src='/_assets/img/brasao-mg.png'
+            alt='Brasão do Estado de Minas Gerais'
+          )
 </template>
 
 <script>
@@ -344,8 +348,26 @@ export default {
 }
 
 .detran-feedback-footer {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  gap: 10px;
   font-size: 0.75rem;
-  color: rgba(255, 255, 255, 0.65);
+  color: rgba(255, 255, 255, 0.72);
   letter-spacing: 0.02em;
+
+  &__crest {
+    width: 48px;
+    height: 48px;
+    padding: 0;
+    border-radius: 0;
+    background: transparent;
+    box-shadow: none;
+    object-fit: contain;
+    display: block;
+    flex-shrink: 0;
+  }
 }
 </style>

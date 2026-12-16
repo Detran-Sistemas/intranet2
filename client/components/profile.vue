@@ -55,7 +55,14 @@
         .admin-user-profile-card
           a.d-flex.align-center.text-decoration-none(href='/p/profile', title='Acessar Meu Perfil', style='flex: 1; min-width: 0;')
             .admin-user-avatar-badge.mr-3(:class='{ "mr-0": profileDrawerMini }')
-              v-icon(size='20' color='white') mdi-account
+              img(
+                v-if='hasUserAvatar'
+                :src='userAvatarUrl'
+                :alt='userName'
+                style='width: 100%; height: 100%; object-fit: cover; border-radius: 50%;'
+                @error='avatarError = true'
+              )
+              v-icon(v-else size='20' color='white') mdi-account
             .admin-user-info.overflow-hidden(v-if='!profileDrawerMini')
               .admin-user-name.text-truncate {{ userName || 'Administrator' }}
               .admin-user-email.text-truncate {{ userEmail || 'cezar.azevedo@detran.mg.gov.br' }}
@@ -90,6 +97,8 @@
 
       nav-footer
 
+    announcements-modal
+    detran-onboarding-modal
     notify
     search-results
 </template>
@@ -97,6 +106,8 @@
 <script>
 import VueRouter from 'vue-router'
 import { get } from 'vuex-pathify'
+import AnnouncementsModal from './common/announcements-modal.vue'
+import DetranOnboardingModal from './common/detran-onboarding-modal.vue'
 
 /* global WIKI */
 
@@ -122,8 +133,13 @@ router.afterEach((to, from) => {
 
 export default {
   i18nOptions: { namespaces: 'profile' },
+  components: {
+    AnnouncementsModal,
+    DetranOnboardingModal
+  },
   data() {
     return {
+      avatarError: false,
       profileDrawerShown: true,
       profileDrawerMini: false,
       scrollStyle: {
@@ -151,13 +167,28 @@ export default {
   },
   router,
   computed: {
+    userId: get('user/id'),
     userName: get('user/name'),
     userEmail: get('user/email'),
+    rawPictureUrl: get('user/pictureUrl'),
+    hasUserAvatar () {
+      if (this.avatarError) return false
+      return Boolean(this.rawPictureUrl && this.rawPictureUrl.length > 1 && !this.rawPictureUrl.includes('pravatar.cc'))
+    },
+    userAvatarUrl () {
+      if (!this.hasUserAvatar) return ''
+      return this.rawPictureUrl === 'internal' ? `/_userav/${this.userId}` : this.rawPictureUrl
+    },
     currentSectionTitle () {
       const path = this.$route.path
       if (path.includes('/pages')) return 'Minhas Páginas'
       if (path.includes('/comments')) return 'Meus Comentários'
       return 'Meu Perfil'
+    }
+  },
+  watch: {
+    rawPictureUrl () {
+      this.avatarError = false
     }
   },
   created() {

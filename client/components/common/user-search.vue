@@ -51,11 +51,12 @@
 <script>
 import _ from 'lodash'
 import gql from 'graphql-tag'
+import { getUserInitials } from '../../helpers/detran-profile'
 
 export default {
   filters: {
     initials(val) {
-      return val.split(' ').map(v => v.substring(0, 1)).join('')
+      return getUserInitials(val, '')
     }
   },
   props: {

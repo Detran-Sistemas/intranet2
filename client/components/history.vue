@@ -135,6 +135,8 @@
     page-selector(mode='create', v-model='branchOffOpts.modal', :open-handler='branchOffHandle', :path='branchOffOpts.path', :locale='branchOffOpts.locale')
 
     nav-footer
+    announcements-modal
+    detran-onboarding-modal
     notify
     search-results
 </template>
@@ -144,9 +146,15 @@ import * as Diff2Html from 'diff2html'
 import { createPatch } from 'diff'
 import _ from 'lodash'
 import gql from 'graphql-tag'
+import AnnouncementsModal from './common/announcements-modal.vue'
+import DetranOnboardingModal from './common/detran-onboarding-modal.vue'
 
 export default {
   i18nOptions: { namespaces: 'history' },
+  components: {
+    AnnouncementsModal,
+    DetranOnboardingModal
+  },
   props: {
     pageId: {
       type: Number,

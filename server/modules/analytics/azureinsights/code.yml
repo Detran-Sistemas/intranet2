@@ -1,10 +1,52 @@
 head: |
   <script type="text/javascript">
     var sdkInstance="appInsightsSDK";window[sdkInstance]="appInsights";var aiName=window[sdkInstance],aisdk=window[aiName]||function(e){
-      function n(e){t[e]=function(){var n=arguments;t.queue.push(function(){t[e].apply(t,n)})}}var t={config:e};t.initialize=!0;var i=document,a=window;setTimeout(function(){var n=i.createElement("script");n.src=e.url||"https://az416426.vo.msecnd.net/next/ai.2.min.js",i.getElementsByTagName("script")[0].parentNode.appendChild(n)});try{t.cookie=i.cookie}catch(e){}t.queue=[],t.version=2;for(var r=["Event","PageView","Exception","Trace","DependencyData","Metric","PageViewPerformance"];r.length;)n("track"+r.pop());n("startTrackPage"),n("stopTrackPage");var s="Track"+r[0];if(n("start"+s),n("stop"+s),n("setAuthenticatedUserContext"),n("clearAuthenticatedUserContext"),n("flush"),!(!0===e.disableExceptionTracking||e.extensionConfig&&e.extensionConfig.ApplicationInsightsAnalytics&&!0===e.extensionConfig.ApplicationInsightsAnalytics.disableExceptionTracking)){n("_"+(r="onerror"));var o=a[r];a[r]=function(e,n,i,a,s){var c=o&&o(e,n,i,a,s);return!0!==c&&t["_"+r]({message:e,url:n,lineNumber:i,columnNumber:a,error:s}),c},e.autoExceptionInstrumented=!0}return t
+      function n(e){t[e]=function(){var n=arguments;t.queue.push(function(){t[e].apply(t,n)})}}var t={config:e};t.initialize=!0;var i=document,a=window;setTimeout(function(){var n=i.createElement("script");n.src=e.url||"https://az416426.vo.msecnd.net/next/ai.2.min.js",i.getElementsByTagName("script")[0].parentNode.appendChild(n)});try{t.cookie=i.cookie}catch(e){}t.queue=[],t.version=2;for(var r=["Event","PageView","Exception","Trace","DependencyData","Metric","PageViewPerformance"];r.length;)n("track"+r.pop());n("startTrackPage"),n("stopTrackPage");var s="Track"+r[0];if(n("start"+s),n("stop"+s),n("setAuthenticatedUserContext"),n("clearAuthenticatedUserContext"),n("addTelemetryInitializer"),n("flush"),!(!0===e.disableExceptionTracking||e.extensionConfig&&e.extensionConfig.ApplicationInsightsAnalytics&&!0===e.extensionConfig.ApplicationInsightsAnalytics.disableExceptionTracking)){n("_"+(r="onerror"));var o=a[r];a[r]=function(e,n,i,a,s){var c=o&&o(e,n,i,a,s);return!0!==c&&t["_"+r]({message:e,url:n,lineNumber:i,columnNumber:a,error:s}),c},e.autoExceptionInstrumented=!0}return t
     }({
-      instrumentationKey:"{{instrumentationKey}}"
+      instrumentationKey:"{{instrumentationKey}}",
+      enableAutoRouteTracking:false
     });
 
-    window[aiName]=aisdk,aisdk.queue&&0===aisdk.queue.length&&aisdk.trackPageView({});
+    window[aiName]=aisdk;
+    try {
+      var u=window.siteTelemetryUser||null;
+      if(u&&u.userId&&typeof aisdk.setAuthenticatedUserContext==="function"){
+        aisdk.setAuthenticatedUserContext(String(u.userId),String(u.accountId||"detran-mg"),true);
+      } else if(typeof aisdk.clearAuthenticatedUserContext==="function"){
+        aisdk.clearAuthenticatedUserContext();
+      }
+      if(typeof aisdk.addTelemetryInitializer==="function"){
+        aisdk.addTelemetryInitializer(function(envelope){
+          try {
+            var tu=window.siteTelemetryUser||null;
+            envelope.data=envelope.data||{};
+            envelope.data.baseData=envelope.data.baseData||{};
+            var props=envelope.data.baseData.properties=envelope.data.baseData.properties||{};
+            var p=(window.location&&window.location.pathname)||"/";
+            var sec="wiki";
+            if(p==="/"||/\/home$/i.test(p))sec="home";
+            else if(p.indexOf("/apps")===0)sec="apps";
+            else if(p.indexOf("/comunicados")===0)sec="comunicados";
+            else if(p.indexOf("/w")===0||p.indexOf("/workflow")===0)sec="workflow";
+            else if(p.indexOf("/a")===0)sec="admin";
+            else if(p.indexOf("/p")===0)sec="profile";
+            else if(p.indexOf("/e")===0)sec="editor";
+            else if(p.indexOf("/login")===0)sec="auth";
+            props.appSection=props.appSection||sec;
+            props.theme="detran";
+            if(tu&&tu.userId){
+              props.userId=String(tu.userId);
+              props.isAuthenticated="true";
+              if(tu.userRole)props.userRole=String(tu.userRole);
+              if(tu.userSector)props.userSector=String(tu.userSector);
+              if(tu.userJobTitle)props.userJobTitle=String(tu.userJobTitle);
+            } else {
+              props.isAuthenticated="false";
+              props.userRole=props.userRole||"guest";
+            }
+          } catch(err) {}
+        });
+      }
+    } catch(e) {}
+    aisdk.queue&&0===aisdk.queue.length&&aisdk.trackPageView({name:document.title,uri:(window.location.pathname||"/")+(window.location.search||"")});
   </script>

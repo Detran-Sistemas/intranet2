@@ -1,7 +1,9 @@
 const { getOperationAST } = require('graphql')
-
-const SECRET_KEY_PATTERN = /password|pass|pwd|secret|token|jwt|apikey|authorization|cookie|dataurl|credential|privatekey|session/i
-const CONTENT_KEY_PATTERN = /^(content|html|markdown|body|scriptCss|scriptJs|rawHtml)$/i
+const {
+  extractClientIp,
+  sanitizeAuditValue,
+  extractUserTelemetryContext
+} = require('./user-activity-logger')
 
 const SENSITIVE_GRAPHQL_PREFIXES = [
   'users',
@@ -25,60 +27,6 @@ const SENSITIVE_GRAPHQL_PREFIXES = [
 ]
 
 const BLOCKED_ERROR_PATTERNS = /PermissionDenied|Unauthorized|Forbidden|FourEyes|UNAUTHENTICATED|FORBIDDEN|introspection/i
-
-/**
- * Resolve best-effort client IP respecting reverse-proxy headers.
- */
-function extractClientIp (req) {
-  if (!req || typeof req !== 'object') return null
-  const forwarded = req.headers && (req.headers['x-forwarded-for'] || req.headers['x-real-ip'])
-  if (typeof forwarded === 'string' && forwarded.trim()) {
-    return forwarded.split(',')[0].trim()
-  }
-  return req.ip || (req.connection && req.connection.remoteAddress) || (req.socket && req.socket.remoteAddress) || null
-}
-
-/**
- * Recursively redact secrets and omit long document payloads for safe, LGPD-friendly audit logging.
- */
-function sanitizeAuditValue (value, key = '', depth = 0) {
-  if (key && SECRET_KEY_PATTERN.test(key)) {
-    return '[REDACTED]'
-  }
-  if (value === null || value === undefined) {
-    return value
-  }
-  if (typeof value === 'string') {
-    if (key && CONTENT_KEY_PATTERN.test(key) && value.length > 60) {
-      return '[OMITTED_CONTENT]'
-    }
-    if (/^data:[^;]+;base64,/i.test(value)) {
-      return '[REDACTED]'
-    }
-    if (value.length > 256) {
-      return `${value.slice(0, 256)}...[TRUNCATED]`
-    }
-    return value
-  }
-  if (typeof value === 'number' || typeof value === 'boolean') {
-    return value
-  }
-  if (depth >= 3) {
-    return '[MAX_DEPTH]'
-  }
-  if (Array.isArray(value)) {
-    return value.slice(0, 10).map(item => sanitizeAuditValue(item, '', depth + 1))
-  }
-  if (typeof value === 'object') {
-    const out = {}
-    const keys = Object.keys(value).slice(0, 30)
-    for (const k of keys) {
-      out[k] = sanitizeAuditValue(value[k], k, depth + 1)
-    }
-    return out
-  }
-  return String(value)
-}
 
 /**
  * Extract GraphQL operation type, name, root/sub-namespace fields, and variable keys from AST.
@@ -185,13 +133,25 @@ function shouldAuditGraphQLOperation ({ operationType, rootFields, outcome }) {
 
 /**
  * Emit a single-line JSON audit record to stdout (fail-safe: never throws).
+ * Automatically enriches events with normalized user context for App Insights / Log Analytics.
  */
-function logSecurityAuditEvent (payload, sink = console.log) {
+function logSecurityAuditEvent (payload = {}, sink = console.log) {
   try {
+    const safePayload = payload && typeof payload === 'object' ? { ...payload } : {}
+    const req = safePayload.req || null
+    const user = safePayload.user || (req && req.user) || null
+    delete safePayload.req
+    delete safePayload.user
+
+    const userCtx = extractUserTelemetryContext(user, req, safePayload)
+
     const entry = {
       timestamp: new Date().toISOString(),
+      schemaVersion: '1.0',
+      logType: 'SECURITY_AUDIT',
       event: 'SECURITY_AUDIT',
-      ...payload
+      ...userCtx,
+      ...safePayload
     }
     sink(JSON.stringify(entry))
   } catch {
@@ -257,19 +217,16 @@ function createGraphQLAuditPlugin (options = {}) {
           }
 
           const user = req.user || ctx.user || null
-          const userId = user && user.id ? Number(user.id) : null
-          const userEmail = (user && user.email) || null
+          const userCtx = extractUserTelemetryContext(user, req)
 
           const record = {
             category: 'graphql',
+            action: meta.operationType === 'mutation' ? 'mutate' : 'query',
             outcome,
             operationType: meta.operationType,
             operationName: meta.operationName,
             rootFields: meta.rootFields,
-            userId,
-            userEmail,
-            ip: extractClientIp(req),
-            userAgent: (req.headers && req.headers['user-agent']) || null,
+            ...userCtx,
             durationMs: Date.now() - startedAt
           }
 
@@ -342,16 +299,15 @@ function securityAuditHttpMiddleware (options = {}) {
       }
 
       const user = req.user || null
+      const userCtx = extractUserTelemetryContext(user, req)
       logSecurityAuditEvent({
         category,
+        action: isAuthRoute ? 'auth' : (isUploadRoute ? 'upload' : 'blocked'),
         outcome,
         method: req.method,
         path: reqPath,
         statusCode: res.statusCode,
-        userId: user && user.id ? Number(user.id) : null,
-        userEmail: (user && user.email) || null,
-        ip: extractClientIp(req),
-        userAgent: (req.headers && req.headers['user-agent']) || null,
+        ...userCtx,
         durationMs: Date.now() - startedAt
       }, sink)
     })

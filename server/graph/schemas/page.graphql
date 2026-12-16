@@ -40,6 +40,7 @@ type PageQuery {
     locale: String
     creatorId: Int
     authorId: Int
+    isPublished: Boolean
   ): [PageListItem!]! @auth(requires: ["manage:system", "read:pages"])
 
   single(
@@ -281,6 +282,8 @@ type PageListItem {
   createdAt: Date!
   updatedAt: Date!
   tags: [String]
+  authorId: Int
+  authorName: String
 }
 
 type PageTreeItem {

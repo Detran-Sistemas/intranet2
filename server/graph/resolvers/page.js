@@ -2,6 +2,7 @@ const _ = require('lodash')
 const graphHelper = require('../../helpers/graph')
 const { assertDirectPagePublishAllowed, checkWorkflowAccess } = require('../../detran/workflow/use-cases')
 const { canViewAuthors, redactAuthorFields } = require('../../detran/author-visibility')
+const { logUserActivity, redactPiiFromText } = require('../../helpers/user-activity-logger')
 
 /* global WIKI */
 
@@ -56,19 +57,54 @@ module.exports = {
      * SEARCH PAGES
      */
     async search (obj, args, context) {
+      const startedAt = Date.now()
+      const req = context && context.req
       if (WIKI.data.searchEngine) {
         const resp = await WIKI.data.searchEngine.query(args.query, args)
+        const visibleResults = _.filter(resp.results, r => {
+          return WIKI.auth.checkAccess(req && req.user, ['read:pages'], {
+            path: r.path,
+            locale: r.locale,
+            tags: r.tags // Tags are needed since access permissions can be limited by page tags too
+          })
+        })
+        logUserActivity({
+          req,
+          event: 'SEARCH_EXECUTED',
+          category: 'search',
+          action: 'search',
+          outcome: 'success',
+          locale: args.locale || null,
+          durationMs: Date.now() - startedAt,
+          target: 'pages.search',
+          details: {
+            query: typeof args.query === 'string' ? redactPiiFromText(args.query.trim()).slice(0, 120) : '',
+            totalHits: Number(resp.totalHits || 0),
+            visibleHits: visibleResults.length,
+            zeroResults: visibleResults.length === 0
+          }
+        })
         return {
           ...resp,
-          results: _.filter(resp.results, r => {
-            return WIKI.auth.checkAccess(context.req.user, ['read:pages'], {
-              path: r.path,
-              locale: r.locale,
-              tags: r.tags // Tags are needed since access permissions can be limited by page tags too
-            })
-          })
+          results: visibleResults
         }
       } else {
+        logUserActivity({
+          req,
+          event: 'SEARCH_EXECUTED',
+          category: 'search',
+          action: 'search',
+          outcome: 'success',
+          locale: args.locale || null,
+          durationMs: Date.now() - startedAt,
+          target: 'pages.search',
+          details: {
+            query: typeof args.query === 'string' ? redactPiiFromText(args.query.trim()).slice(0, 120) : '',
+            totalHits: 0,
+            visibleHits: 0,
+            zeroResults: true
+          }
+        })
         return {
           results: [],
           suggestions: [],
@@ -82,38 +118,46 @@ module.exports = {
     async list (obj, args, context, info) {
       let results = await WIKI.models.pages.query().column([
         'pages.id',
-        'path',
-        { locale: 'localeCode' },
-        'title',
-        'description',
-        'isPublished',
-        'isPrivate',
-        'privateNS',
-        'contentType',
-        'createdAt',
-        'updatedAt'
+        'pages.path',
+        { locale: 'pages.localeCode' },
+        'pages.title',
+        'pages.description',
+        'pages.isPublished',
+        'pages.isPrivate',
+        'pages.privateNS',
+        'pages.contentType',
+        'pages.createdAt',
+        'pages.updatedAt',
+        'pages.authorId'
       ])
         .withGraphJoined('tags')
         .modifyGraph('tags', builder => {
           builder.select('tag')
+        })
+        .withGraphJoined('author')
+        .modifyGraph('author', builder => {
+          builder.select('id', 'name')
         })
         .modify(queryBuilder => {
           if (args.limit) {
             queryBuilder.limit(args.limit)
           }
           if (args.locale) {
-            queryBuilder.where('localeCode', args.locale)
+            queryBuilder.where('pages.localeCode', args.locale)
+          }
+          if (typeof args.isPublished === 'boolean') {
+            queryBuilder.where('pages.isPublished', args.isPublished)
           }
           if (args.creatorId && args.authorId && args.creatorId > 0 && args.authorId > 0) {
             queryBuilder.where(function () {
-              this.where('creatorId', args.creatorId).orWhere('authorId', args.authorId)
+              this.where('pages.creatorId', args.creatorId).orWhere('pages.authorId', args.authorId)
             })
           } else {
             if (args.creatorId && args.creatorId > 0) {
-              queryBuilder.where('creatorId', args.creatorId)
+              queryBuilder.where('pages.creatorId', args.creatorId)
             }
             if (args.authorId && args.authorId > 0) {
-              queryBuilder.where('authorId', args.authorId)
+              queryBuilder.where('pages.authorId', args.authorId)
             }
           }
           if (args.tags && args.tags.length > 0) {
@@ -122,31 +166,44 @@ module.exports = {
           const orderDir = args.orderByDirection === 'DESC' ? 'desc' : 'asc'
           switch (args.orderBy) {
             case 'CREATED':
-              queryBuilder.orderBy('createdAt', orderDir)
+              queryBuilder.orderBy('pages.createdAt', orderDir)
               break
             case 'PATH':
-              queryBuilder.orderBy('path', orderDir)
+              queryBuilder.orderBy('pages.path', orderDir)
               break
             case 'TITLE':
-              queryBuilder.orderBy('title', orderDir)
+              queryBuilder.orderBy('pages.title', orderDir)
               break
             case 'UPDATED':
-              queryBuilder.orderBy('updatedAt', orderDir)
+              queryBuilder.orderBy('pages.updatedAt', orderDir)
               break
             default:
               queryBuilder.orderBy('pages.id', orderDir)
               break
           }
         })
+      const user = context && context.req ? context.req.user : null
       results = _.filter(results, r => {
-        return WIKI.auth.checkAccess(context.req.user, ['read:pages'], {
+        return WIKI.auth.checkAccess(user, ['read:pages'], {
           path: r.path,
-          locale: r.locale
+          locale: r.locale,
+          tags: r.tags
         })
-      }).map(r => ({
-        ...r,
-        tags: _.map(r.tags, 'tag')
-      }))
+      }).map(r => {
+        const canView = canViewAuthors(user, {
+          path: r.path,
+          locale: r.locale,
+          tags: r.tags
+        })
+        const { author, ...rest } = r
+        const item = {
+          ...rest,
+          authorId: r.authorId || 0,
+          authorName: _.get(author, 'name', ''),
+          tags: _.map(r.tags, 'tag')
+        }
+        return redactAuthorFields(item, canView)
+      })
       if (args.tags && args.tags.length > 0) {
         results = _.filter(results, r => _.every(args.tags, t => _.includes(r.tags, t)))
       }
@@ -398,15 +455,17 @@ module.exports = {
     async conflictLatest (obj, args, context, info) {
       let page = await WIKI.models.pages.getPageFromDb(args.id)
       if (page) {
-        if (WIKI.auth.checkAccess(context.req.user, ['write:pages', 'manage:pages'], {
+        const pageCtx = {
           path: page.path,
-          locale: page.localeCode
-        })) {
-          return {
+          locale: page.localeCode,
+          tags: _.get(page, 'tags', [])
+        }
+        if (WIKI.auth.checkAccess(context.req.user, ['write:pages', 'manage:pages'], pageCtx)) {
+          return redactAuthorFields({
             ...page,
             tags: page.tags.map(t => t.tag),
             locale: page.localeCode
-          }
+          }, canViewAuthors(context.req.user, pageCtx))
         } else {
           throw new WIKI.Error.PageViewForbidden()
         }

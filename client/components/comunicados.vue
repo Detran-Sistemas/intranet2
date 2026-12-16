@@ -81,6 +81,10 @@
                 aria-label='Limpar pesquisa'
               )
                 v-icon(size='16' color='#94a3b8') mdi-close-circle
+              kbd.detran-search__kbd(
+                v-else-if='!searchIsCollapsed'
+                aria-hidden='true'
+              ) Ctrl+K
 
             //- Ações do Header
             .detran-header__actions
@@ -90,6 +94,13 @@
               )
                 v-icon(size='15' color='#288b4a') mdi-home-outline
                 span Portal Intranet
+
+              //- Central de Notificações ("Nossas Atualizações" + Comunicados)
+              detran-notifications-menu(
+                v-if='isAuthenticated'
+                :can-view-authors='canViewAuthors'
+                :has-mural-modal='false'
+              )
 
               //- Hub de Aplicações Satélites
               v-menu(
@@ -116,16 +127,19 @@
                     v-list-item(
                       v-for='app in (internalApps && internalApps.length ? internalApps : [{ id: "servicedesk", nome: "Service Desk", icone: "mdi-headset", descricao: "Suporte e Chamados", resolvedSsoUrl: "/apps/servicedesk" }])'
                       :key='app.id'
-                      :href='app.resolvedSsoUrl || `/apps/${app.id}`'
+                      :href='app.isComingSoon ? undefined : (app.resolvedSsoUrl || `/apps/${app.id}`)'
+                      :disabled='Boolean(app.isComingSoon)'
                       style='border-radius: 8px; margin: 4px 8px;'
                     )
-                      v-list-item-avatar(size='36' color='green lighten-5')
-                        v-icon(color='primary' size='20') {{ app.icone || 'mdi-application' }}
+                      v-list-item-avatar(size='36' :color='app.isComingSoon ? "amber lighten-5" : "green lighten-5"')
+                        v-icon(:color='app.isComingSoon ? "amber darken-2" : "primary"' size='20') {{ app.icone || 'mdi-application' }}
                       v-list-item-content
-                        v-list-item-title.font-weight-bold(style='font-size: 13px; color: #1e293b;') {{ app.nome }}
-                        v-list-item-subtitle(style='font-size: 11px; color: #64748b;') {{ app.descricao || 'Single Sign-On' }}
+                        v-list-item-title.font-weight-bold(style='font-size: 13px; color: #1e293b;')
+                          | {{ app.nome }}
+                          span(v-if='app.isComingSoon' style='margin-left: 6px; font-size: 10px; font-weight: 700; color: #b45309; background: #fef3c7; padding: 1px 6px; border-radius: 999px;') Em breve
+                        v-list-item-subtitle(style='font-size: 11px; color: #64748b;') {{ app.isComingSoon ? 'Em desenvolvimento • Acesso bloqueado' : (app.descricao || 'Single Sign-On') }}
                       v-list-item-action
-                        v-icon(size='16' color='#94a3b8') mdi-chevron-right
+                        v-icon(size='16' color='#94a3b8') {{ app.isComingSoon ? 'mdi-lock-outline' : 'mdi-chevron-right' }}
                   v-divider
                   .pa-2.text-center
                     v-btn(text x-small color='primary' href='/apps') Abrir Hub de Aplicações
@@ -323,6 +337,7 @@
                     @react='toggleReaction'
                     @vote='votePoll'
                     @edit='openEditDialog'
+                    @engagement='openEngagementDialog'
                     @archive='archiveItem'
                     @reactivate='reactivateItem'
                   )
@@ -372,6 +387,13 @@
       @saved='onEditorSaved'
     )
 
+    //- Modal de Relatório de Engajamento (Perfil Publicador)
+    announcement-engagement-modal(
+      v-model='engagementOpen'
+      :announcement='engagementItem'
+    )
+
+    detran-onboarding-modal
     notify
 </template>
 
@@ -382,7 +404,11 @@ import NavFooter from '../themes/detran/components/nav-footer.vue'
 import UrgentBanner from './common/urgent-banner.vue'
 import AnnouncementCard from './common/announcement-card.vue'
 import AnnouncementEditorModal from './common/announcement-editor-modal.vue'
+import AnnouncementEngagementModal from './common/announcement-engagement-modal.vue'
+import DetranNotificationsMenu from './common/detran-notifications-menu.vue'
+import DetranOnboardingModal from './common/detran-onboarding-modal.vue'
 import { stripAnnouncementFormatting } from '../helpers/announcement-content'
+import { getUserInitials } from '../helpers/detran-profile'
 
 export default {
   name: 'Comunicados',
@@ -391,7 +417,10 @@ export default {
     NavFooter,
     UrgentBanner,
     AnnouncementCard,
-    AnnouncementEditorModal
+    AnnouncementEditorModal,
+    AnnouncementEngagementModal,
+    DetranNotificationsMenu,
+    DetranOnboardingModal
   },
   props: {
     locale: { type: String, default: 'pt-br' },
@@ -415,6 +444,8 @@ export default {
       highlightedId: null,
       editorOpen: false,
       editingItem: null,
+      engagementOpen: false,
+      engagementItem: null,
       filterOptions: [
         { value: 'all', label: 'Todos', dot: '#33a65b' },
         { value: 'critico', label: 'Extremamente Urgente', dot: '#ef4444' },
@@ -452,10 +483,7 @@ export default {
       return 'Intranet Corporativa'
     },
     userInitials () {
-      const parts = (this.userName || '').trim().split(/\s+/).filter(Boolean)
-      if (parts.length === 0) return 'S'
-      if (parts.length === 1) return parts[0].charAt(0).toUpperCase()
-      return (parts[0].charAt(0) + parts[parts.length - 1].charAt(0)).toUpperCase()
+      return getUserInitials(this.userName, 'S')
     },
     hasUserAvatar () {
       if (this.avatarFailed) return false
@@ -470,6 +498,11 @@ export default {
     canManageSystem () {
       const perms = Array.isArray(this.userPermissions) ? this.userPermissions : []
       return Number(this.userId) === 1 || perms.includes('manage:system')
+    },
+    canViewAuthors () {
+      if (Number(this.userId) === 1) return true
+      const perms = Array.isArray(this.userPermissions) ? this.userPermissions : []
+      return ['review:pages', 'approve:pages', 'manage:pages', 'manage:system'].some(p => perms.includes(p))
     },
     sidebarDecoded () {
       if (!this.sidebar) return []
@@ -515,9 +548,13 @@ export default {
     this.loadAnnouncements().then(() => {
       this.handleDeepLink()
     })
+    this.$root.$on('scroll-to-announcement', this.handleScrollToAnnouncementEvent)
     if (this.canPublish && window.location.search.includes('new=1')) {
       this.openCreateDialog()
     }
+  },
+  beforeDestroy () {
+    this.$root.$off('scroll-to-announcement', this.handleScrollToAnnouncementEvent)
   },
   methods: {
     matchesFilter (item, filterVal) {
@@ -590,6 +627,9 @@ export default {
       if (!match) return
       this.scrollToAnnouncement({ id: Number(match[1]) })
     },
+    handleScrollToAnnouncementEvent (id) {
+      this.scrollToAnnouncement({ id: Number(id) })
+    },
     scrollToAnnouncement (item) {
       if (!item || !item.id) return
       this.selectedFilter = 'all'
@@ -629,6 +669,10 @@ export default {
     openEditDialog (item) {
       this.editingItem = item
       this.editorOpen = true
+    },
+    openEngagementDialog (item) {
+      this.engagementItem = item
+      this.engagementOpen = true
     },
     async onEditorSaved () {
       this.selectedFilter = 'all'
@@ -996,7 +1040,8 @@ export default {
       cursor: pointer;
 
       .detran-search__input,
-      .detran-search__clear-btn {
+      .detran-search__clear-btn,
+      .detran-search__kbd {
         display: none;
       }
     }
@@ -1019,6 +1064,24 @@ export default {
 
       &::placeholder {
         color: $slate-400;
+      }
+    }
+
+    &__kbd {
+      flex-shrink: 0;
+      margin-left: 8px;
+      padding: 2px 7px;
+      border-radius: 6px;
+      background: $slate-100;
+      border: 1px solid $slate-200;
+      color: $slate-400;
+      font-family: $font-family-base;
+      font-size: 0.625rem;
+      font-weight: 600;
+      line-height: 1.5;
+
+      @include mobile {
+        display: none;
       }
     }
 

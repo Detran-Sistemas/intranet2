@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" role="img" aria-label="Avatar Coral">
+  <defs>
+    <linearGradient id="bg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#f43f5e"/>
+      <stop offset="100%" stop-color="#9f1239"/>
+    </linearGradient>
+  </defs>
+  <rect width="128" height="128" rx="64" fill="url(#bg)"/>
+  <circle cx="34" cy="34" r="22" fill="#ffe4e6" opacity="0.2"/>
+  <circle cx="64" cy="47" r="20" fill="#fff1f2"/>
+  <path d="M29 112c4-23 18-34 35-34s31 11 35 34z" fill="#fff1f2"/>
+  <circle cx="64" cy="94" r="5" fill="#f43f5e" opacity="0.65"/>
+</svg>

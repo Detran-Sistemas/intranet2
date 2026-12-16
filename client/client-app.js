@@ -34,6 +34,10 @@ import { createSessionGuard, isAuthFailureMessage } from './modules/auth-sync'
 // ====================================
 
 import helpers from './helpers'
+import {
+  syncTelemetryUserContext,
+  trackTelemetryException
+} from './helpers/telemetry'
 
 // ====================================
 // Initialize Global Vars
@@ -46,6 +50,7 @@ window.Hammer = Hammer
 moment.locale(siteConfig.lang)
 
 store.commit('user/REFRESH_AUTH')
+syncTelemetryUserContext(store.state.user)
 
 const sessionGuard = createSessionGuard({ store })
 
@@ -68,6 +73,11 @@ const graphQLLink = ApolloLink.from([
       })
       if (isAuthError) {
         sessionGuard.checkSession()
+      } else {
+        trackTelemetryException(
+          new Error(graphQLErrors.map(e => e.message).join(' | ').slice(0, 250) || 'GraphQL error'),
+          { category: 'graphql_client' }
+        )
       }
       store.commit('showNotification', {
         style: 'red',
@@ -130,6 +140,7 @@ const graphQLLink = ApolloLink.from([
       if (newJWT) {
         Cookies.set('jwt', newJWT, { expires: 365, secure: window.location.protocol === 'https:' })
         store.commit('user/REFRESH_AUTH')
+        syncTelemetryUserContext(store.state.user)
       }
       return resp
     }
@@ -162,6 +173,22 @@ window.graphQL = new ApolloClient({
 // ====================================
 
 Vue.config.productionTip = false
+Vue.config.errorHandler = (err, vm, info) => {
+  console.error(err)
+  trackTelemetryException(err, {
+    category: 'vue_error',
+    component: vm && vm.$options ? (vm.$options.name || vm.$options._componentTag || 'anonymous') : 'unknown',
+    lifecycleHook: String(info || '')
+  })
+}
+if (typeof window !== 'undefined') {
+  window.addEventListener('unhandledrejection', event => {
+    trackTelemetryException(
+      event && event.reason ? event.reason : new Error('Unhandled promise rejection'),
+      { category: 'unhandled_promise' }
+    )
+  })
+}
 
 Vue.use(VueRouter)
 Vue.use(VueApollo)

@@ -55,6 +55,10 @@
             //- Rodapé institucional
             .detran-login-hero__footer
               span.detran-login-hero__state Governo do Estado de Minas Gerais • Detran-MG • Coordenadoria de Inovação
+              img.detran-login-hero__crest(
+                src='/_assets/img/brasao-mg.png'
+                alt='Brasão do Estado de Minas Gerais'
+              )
 
           //- -------------------------------------------------------------
           //- PAINEL DIREITO: Card Glassmorphism de Autenticação
@@ -1124,12 +1128,23 @@ export default {
   color: #94dbab;
   font-weight: 500;
   display: flex;
+  flex-direction: column;
   align-items: center;
-  gap: 8px;
+  justify-content: center;
+  text-align: center;
+  gap: 10px;
+}
 
-  @media (max-width: 959px) {
-    justify-content: center;
-  }
+.detran-login-hero__crest {
+  width: 48px;
+  height: 48px;
+  padding: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  object-fit: contain;
+  display: block;
+  flex-shrink: 0;
 }
 
 // -----------------------------------------------------------------------------

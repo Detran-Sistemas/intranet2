@@ -1,6 +1,8 @@
 <template lang="pug">
   footer.detran-footer
     .detran-footer__content
+      span.detran-footer__state Governo do Estado de Minas Gerais
+      span.detran-footer__sep(aria-hidden='true') |
       template(v-if='footerOverride')
         span.detran-footer__override(v-html='footerOverrideRender')
         span.detran-footer__sep(aria-hidden='true') •
@@ -18,6 +20,11 @@
         span.detran-footer__innovation Coordenadoria de Inovação
         span.detran-footer__sep(aria-hidden='true') |
       span.detran-footer__powered {{ $t('common:footer.poweredBy', 'Desenvolvido com') }} #[a.detran-footer__link(href='https://wiki.js.org' rel='nofollow noopener' target='_blank') Wiki.js]
+    .detran-footer__crest-wrap
+      img.detran-footer__crest(
+        src='/_assets/img/brasao-mg.png'
+        alt='Brasão do Estado de Minas Gerais'
+      )
 </template>
 
 <script>
@@ -57,11 +64,13 @@ export default {
 
 .detran-footer {
   display: flex;
+  flex-direction: column;
   align-items: center;
   justify-content: center;
+  gap: 0.75rem;
   flex-shrink: 0;
   width: 100%;
-  padding: 1.5rem 1.5rem 0.5rem;
+  padding: 1.5rem 1.5rem 1.25rem;
   background: transparent;
   border-top: 1px solid rgba(226, 232, 240, 0.85);
   margin-top: auto;
@@ -79,6 +88,28 @@ export default {
     color: $slate-500;
     line-height: 1.5;
     text-align: center;
+  }
+
+  &__crest-wrap {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 100%;
+    background: transparent;
+  }
+
+  &__crest {
+    width: 48px;
+    height: 48px;
+    object-fit: contain;
+    display: block;
+    background: transparent;
+    flex-shrink: 0;
+  }
+
+  &__state {
+    font-weight: 600;
+    color: $slate-700;
   }
 
   &__sep {
@@ -107,11 +138,17 @@ export default {
   }
 
   @include mobile {
-    padding: 0.5rem 1rem;
+    padding: 1rem 1rem 0.875rem;
+    gap: 0.625rem;
 
     &__content {
       font-size: 0.75rem;
       gap: 0.25rem 0.5rem;
+    }
+
+    &__crest {
+      width: 40px;
+      height: 40px;
     }
   }
 }

@@ -7,6 +7,7 @@ const router = express.Router()
 const _ = require('lodash')
 const commonHelper = require('../helpers/common')
 const { logSecurityAuditEvent, extractClientIp } = require('../helpers/security-audit-logger')
+const { logUserActivity, logDiagnosticError, primeUserTelemetryCache } = require('../helpers/user-activity-logger')
 
 const bruteforce = new ExpressBrute(new BruteKnex({
   createTable: true,
@@ -37,20 +38,42 @@ router.get('/login', async (req, res, next) => {
   _.set(res.locals, 'pageMeta.title', 'Login')
 
   // -> Fluxo de redirecionamento para aplicação satélite (?returnApp=)
-  if (req.query.returnApp && appsCatalog.isValidAppId(req.query.returnApp)) {
-    const returnApp = appsCatalog.getApp(req.query.returnApp)
-    // Se o utilizador já estiver autenticado na Intranet, redireciona imediatamente com login_hint
-    if (req.user && req.user.id !== 2 && appsCatalog.hasAccess(returnApp, req.user)) {
-      return res.redirect(appsCatalog.buildSsoUrl(returnApp, req.user))
+  if (req.query.returnApp) {
+    try {
+      await appsCatalog.ensureInitialized()
+    } catch (err) {}
+    if (appsCatalog.isValidAppId(req.query.returnApp)) {
+      const returnApp = appsCatalog.getApp(req.query.returnApp)
+      if (returnApp && returnApp.isComingSoon) {
+        return res.render('login', {})
+      }
+      // Se o utilizador já estiver autenticado na Intranet, redireciona imediatamente com login_hint
+      if (req.user && req.user.id !== 2 && appsCatalog.hasAccess(returnApp, req.user)) {
+        logUserActivity({
+          req,
+          event: 'APP_LAUNCHED',
+          category: 'apps',
+          action: 'launch',
+          outcome: 'success',
+          target: `app:${returnApp.slug || returnApp.id}`,
+          details: {
+            appSlug: returnApp.slug || returnApp.id,
+            appName: returnApp.nome,
+            authType: returnApp.authType,
+            source: 'login_returnApp'
+          }
+        })
+        return res.redirect(appsCatalog.buildSsoUrl(returnApp, req.user))
+      }
+      // Caso contrário, armazena returnApp em cookie para redirecionar pós-login
+      res.cookie('returnApp', req.query.returnApp.trim().toLowerCase(), {
+        maxAge: 15 * 60 * 1000,
+        path: '/',
+        httpOnly: false,
+        sameSite: 'lax',
+        secure: req.secure || req.headers['x-forwarded-proto'] === 'https'
+      })
     }
-    // Caso contrário, armazena returnApp em cookie para redirecionar pós-login
-    res.cookie('returnApp', req.query.returnApp.trim().toLowerCase(), {
-      maxAge: 15 * 60 * 1000,
-      path: '/',
-      httpOnly: false,
-      sameSite: 'lax',
-      secure: req.secure || req.headers['x-forwarded-proto'] === 'https'
-    })
   }
 
   if (req.query.legacy || (req.get('user-agent') && req.get('user-agent').indexOf('Trident') >= 0)) {
@@ -85,6 +108,25 @@ router.get('/login/:strategy', async (req, res, next) => {
       strategy: req.params.strategy
     }, { req, res })
   } catch (err) {
+    logUserActivity({
+      req,
+      event: 'USER_LOGIN_FAILED',
+      category: 'auth',
+      action: 'login',
+      outcome: 'error',
+      target: `strategy:${req.params.strategy}`,
+      details: {
+        strategy: req.params.strategy,
+        mode: 'sso_init',
+        reason: err && err.message ? err.message : 'login_init_failed'
+      }
+    })
+    logDiagnosticError(err, {
+      req,
+      event: 'AUTH_INIT_ERROR',
+      category: 'auth',
+      severity: 'warn'
+    })
     next(err)
   }
 })
@@ -100,25 +142,66 @@ router.all('/login/:strategy/callback', async (req, res, next) => {
       strategy: req.params.strategy
     }, { req, res })
     res.cookie('jwt', authResult.jwt, commonHelper.getCookieOpts())
+    const loggedInUser = authResult.user || req.user || null
+    if (loggedInUser) {
+      await primeUserTelemetryCache(loggedInUser)
+    }
     logSecurityAuditEvent({
+      req,
+      user: loggedInUser,
       category: 'auth',
       outcome: 'allowed',
       strategy: req.params.strategy,
-      userId: (authResult.user && authResult.user.id) || (req.user && req.user.id) || null,
-      userEmail: (authResult.user && authResult.user.email) || (req.user && req.user.email) || null,
+      userId: (loggedInUser && loggedInUser.id) || null,
+      userEmail: (loggedInUser && loggedInUser.email) || null,
       ip: extractClientIp(req),
       userAgent: req.get('user-agent') || null
+    })
+    logUserActivity({
+      req,
+      user: loggedInUser,
+      event: 'USER_LOGIN',
+      category: 'auth',
+      action: 'login',
+      outcome: 'success',
+      target: `strategy:${req.params.strategy}`,
+      details: {
+        strategy: req.params.strategy,
+        mode: 'sso_callback'
+      }
     })
 
     // -> 1. Redirecionamento pós-login para aplicação satélite (?returnApp=)
     const returnAppId = req.cookies['returnApp'] || req.query.returnApp
-    if (returnAppId && appsCatalog.isValidAppId(returnAppId)) {
-      res.clearCookie('returnApp')
-      const targetApp = appsCatalog.getApp(returnAppId)
-      const authenticatedUser = authResult.user || req.user
-      if (targetApp && authenticatedUser && appsCatalog.hasAccess(targetApp, authenticatedUser)) {
-        const ssoUrl = appsCatalog.buildSsoUrl(targetApp, authenticatedUser)
-        return res.redirect(ssoUrl)
+    if (returnAppId) {
+      try {
+        await appsCatalog.ensureInitialized()
+      } catch (err) {}
+      if (appsCatalog.isValidAppId(returnAppId)) {
+        res.clearCookie('returnApp')
+        const targetApp = appsCatalog.getApp(returnAppId)
+        const authenticatedUser = authResult.user || req.user
+        if (targetApp && !targetApp.isComingSoon && authenticatedUser && appsCatalog.hasAccess(targetApp, authenticatedUser)) {
+          const ssoUrl = appsCatalog.buildSsoUrl(targetApp, authenticatedUser)
+          if (ssoUrl) {
+            logUserActivity({
+              req,
+              user: authenticatedUser,
+              event: 'APP_LAUNCHED',
+              category: 'apps',
+              action: 'launch',
+              outcome: 'success',
+              target: `app:${targetApp.slug || targetApp.id}`,
+              details: {
+                appSlug: targetApp.slug || targetApp.id,
+                appName: targetApp.nome,
+                authType: targetApp.authType,
+                source: 'post_login_returnApp'
+              }
+            })
+            return res.redirect(ssoUrl)
+          }
+        }
       }
     }
 
@@ -141,6 +224,25 @@ router.all('/login/:strategy/callback', async (req, res, next) => {
       }
     }
   } catch (err) {
+    logUserActivity({
+      req,
+      event: 'USER_LOGIN_FAILED',
+      category: 'auth',
+      action: 'login',
+      outcome: 'error',
+      target: `strategy:${req.params.strategy}`,
+      details: {
+        strategy: req.params.strategy,
+        mode: 'sso_callback',
+        reason: err && err.message ? err.message : 'login_failed'
+      }
+    })
+    logDiagnosticError(err, {
+      req,
+      event: 'AUTH_CALLBACK_ERROR',
+      category: 'auth',
+      severity: 'warn'
+    })
     next(err)
   }
 })
@@ -159,20 +261,58 @@ router.post('/login', bruteforce.prevent, async (req, res, next) => {
       }, { req, res })
       req.brute.reset()
       res.cookie('jwt', authResult.jwt, commonHelper.getCookieOpts())
+      const legacyUser = authResult.user || req.user || null
+      if (legacyUser) {
+        await primeUserTelemetryCache(legacyUser)
+      }
+      logUserActivity({
+        req,
+        user: legacyUser,
+        event: 'USER_LOGIN',
+        category: 'auth',
+        action: 'login',
+        outcome: 'success',
+        target: `strategy:${req.body.strategy || 'local'}`,
+        details: {
+          strategy: req.body.strategy || 'local',
+          mode: 'legacy_form'
+        }
+      })
 
       // -> Redirecionamento pós-login para aplicação satélite (?returnApp=)
       const returnAppId = req.cookies['returnApp'] || req.query.returnApp
-      if (returnAppId && appsCatalog.isValidAppId(returnAppId)) {
-        res.clearCookie('returnApp')
-        const targetApp = appsCatalog.getApp(returnAppId)
-        const authenticatedUser = authResult.user || req.user
-        if (targetApp && authenticatedUser && appsCatalog.hasAccess(targetApp, authenticatedUser)) {
-          return res.redirect(appsCatalog.buildSsoUrl(targetApp, authenticatedUser))
+      if (returnAppId) {
+        try {
+          await appsCatalog.ensureInitialized()
+        } catch (err) {}
+        if (appsCatalog.isValidAppId(returnAppId)) {
+          res.clearCookie('returnApp')
+          const targetApp = appsCatalog.getApp(returnAppId)
+          const authenticatedUser = authResult.user || req.user
+          if (targetApp && !targetApp.isComingSoon && authenticatedUser && appsCatalog.hasAccess(targetApp, authenticatedUser)) {
+            const ssoUrl = appsCatalog.buildSsoUrl(targetApp, authenticatedUser)
+            if (ssoUrl) {
+              return res.redirect(ssoUrl)
+            }
+          }
         }
       }
 
       res.redirect('/')
     } catch (err) {
+      logUserActivity({
+        req,
+        event: 'USER_LOGIN_FAILED',
+        category: 'auth',
+        action: 'login',
+        outcome: 'blocked',
+        target: `strategy:${(req.body && req.body.strategy) || 'local'}`,
+        details: {
+          strategy: (req.body && req.body.strategy) || 'local',
+          mode: 'legacy_form',
+          reason: err && err.message ? err.message : 'invalid_credentials'
+        }
+      })
       const { formStrategies, socialStrategies } = await WIKI.models.authentication.getStrategiesForLegacyClient()
       res.render('legacy/login', {
         err,
@@ -189,6 +329,16 @@ router.post('/login', bruteforce.prevent, async (req, res, next) => {
  * Logout
  */
 router.get('/logout', async (req, res) => {
+  const currentUser = req.user || null
+  logUserActivity({
+    req,
+    user: currentUser,
+    event: 'USER_LOGOUT',
+    category: 'auth',
+    action: 'logout',
+    outcome: 'success',
+    target: 'session'
+  })
   const redirURL = await WIKI.models.users.logout({ req, res })
   req.logout()
   res.clearCookie('jwt')
@@ -224,6 +374,12 @@ router.get('/verify/:token', bruteforce.prevent, async (req, res, next) => {
       res.redirect('/')
     }
   } catch (err) {
+    logDiagnosticError(err, {
+      req,
+      event: 'AUTH_VERIFY_ERROR',
+      category: 'auth',
+      severity: 'warn'
+    })
     next(err)
   }
 })
@@ -247,6 +403,12 @@ router.get('/login-reset/:token', bruteforce.prevent, async (req, res, next) => 
     const hideLocal = Boolean(WIKI.config.auth && (WIKI.config.auth.hideLocal === true || WIKI.config.auth.hideLocal === 'true' || WIKI.config.auth.hideLocal === 1 || WIKI.config.auth.hideLocal === '1'))
     res.render('login', { bgUrl, hideLocal, changePwdContinuationToken })
   } catch (err) {
+    logDiagnosticError(err, {
+      req,
+      event: 'AUTH_RESET_ERROR',
+      category: 'auth',
+      severity: 'warn'
+    })
     next(err)
   }
 })

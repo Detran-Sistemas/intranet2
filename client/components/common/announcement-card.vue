@@ -12,6 +12,9 @@
           span.detran-ann-card__tag(:class='{ "is-critical": isCritical }', :style='isCritical ? null : tagStyle')
             v-icon(v-if='isCritical', size='12', color='#ffffff') mdi-alarm-light
             | {{ isCritical ? 'Extremamente Urgente' : (item.poll ? ('Enquete • ' + catMeta.shortLabel) : catMeta.label) }}
+          span.detran-ann-card__featured-badge(v-if='item.isFeatured')
+            v-icon(size='11' color='#b45309') mdi-star
+            | Destaque na Home
           span.detran-ann-card__sender-inline(v-if='!isCritical') {{ item.senderLabel }}
           span.detran-ann-card__rec-badge(v-if='recurrenceSummary')
             v-icon(size='11' color='#64748b') mdi-repeat
@@ -94,6 +97,14 @@
 
       .detran-ann-card__right-actions
         template(v-if='canPublish')
+          button.detran-ann-card__report-btn(
+            type='button'
+            title='Ver relatório de engajamento (ciências, reações e enquete)'
+            @click='$emit("engagement", item)'
+          )
+            v-icon(size='14' color='#1e6f3b') mdi-chart-box-outline
+            span Relatório
+            span.detran-ann-card__report-count(v-if='item.requireAck && item.ackCount > 0') {{ item.ackCount }}
           button.detran-ann-card__manage-btn(
             type='button'
             title='Editar comunicado'
@@ -299,6 +310,21 @@ export default {
     font-size: 11px;
     color: $slate-500;
     font-weight: 500;
+  }
+
+  &__featured-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    padding: 2px 8px;
+    border-radius: $radius-sm;
+    background: #fef3c7;
+    color: #b45309;
+    border: 1px solid #fde68a;
+    font-size: 10px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
   }
 
   &__rec-badge {
@@ -530,6 +556,42 @@ export default {
     align-items: center;
     gap: 6px;
     margin-left: auto;
+  }
+
+  &__report-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    height: 30px;
+    padding: 0 10px;
+    border-radius: $radius-md;
+    border: 1px solid #ccebd7;
+    background: #eef8f1;
+    color: #144835;
+    font-family: $font-family-base;
+    font-size: 11px;
+    font-weight: 700;
+    cursor: pointer;
+    transition: all 0.16s ease;
+
+    &:hover {
+      background: #dcfce7;
+      border-color: $detran-500;
+    }
+  }
+
+  &__report-count {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 18px;
+    height: 18px;
+    padding: 0 5px;
+    border-radius: 999px;
+    background: $detran-600;
+    color: #ffffff;
+    font-size: 10px;
+    font-weight: 800;
   }
 
   &__manage-btn {

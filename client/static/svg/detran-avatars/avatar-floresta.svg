@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" role="img" aria-label="Avatar Floresta">
+  <defs>
+    <linearGradient id="bg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#10b981"/>
+      <stop offset="100%" stop-color="#065f46"/>
+    </linearGradient>
+  </defs>
+  <rect width="128" height="128" rx="64" fill="url(#bg)"/>
+  <circle cx="32" cy="30" r="20" fill="#a7f3d0" opacity="0.22"/>
+  <circle cx="64" cy="48" r="20" fill="#ecfdf5"/>
+  <path d="M46 44c4-12 32-12 36 0" fill="none" stroke="#065f46" stroke-width="4" stroke-linecap="round"/>
+  <path d="M30 112c4-22 17-34 34-34s30 12 34 34z" fill="#ecfdf5"/>
+  <circle cx="64" cy="96" r="6" fill="#10b981"/>
+</svg>

@@ -10,6 +10,12 @@ const favicon = require('serve-favicon')
 const path = require('path')
 const _ = require('lodash')
 const { securityAuditHttpMiddleware } = require('./helpers/security-audit-logger')
+const {
+  requestCorrelationMiddleware,
+  primeUserTelemetryCache,
+  buildFrontendTelemetryUser,
+  logDiagnosticError
+} = require('./helpers/user-activity-logger')
 
 /* global WIKI */
 
@@ -85,6 +91,7 @@ module.exports = async () => {
       knex: WIKI.models.knex
     })
   }))
+  app.use(requestCorrelationMiddleware())
   app.use(WIKI.auth.passport.initialize())
   app.use(WIKI.auth.authenticate)
   app.use(securityAuditHttpMiddleware())
@@ -123,6 +130,7 @@ module.exports = async () => {
 
   app.locals.siteConfig = {}
   app.locals.analyticsCode = {}
+  app.locals.telemetryUser = null
   app.locals.basedir = WIKI.ROOTPATH
   app.locals.config = WIKI.config
   app.locals.pageMeta = {
@@ -162,6 +170,12 @@ module.exports = async () => {
     }
     res.locals.langs = await WIKI.models.locales.getNavLocales({ cache: true })
     res.locals.analyticsCode = await WIKI.models.analytics.getCode({ cache: true })
+    if (req.user && Number(req.user.id) > 0 && Number(req.user.id) !== 2) {
+      await primeUserTelemetryCache(req.user)
+      res.locals.telemetryUser = buildFrontendTelemetryUser(req.user)
+    } else {
+      res.locals.telemetryUser = null
+    }
     next()
   })
 
@@ -180,6 +194,13 @@ module.exports = async () => {
   })
 
   app.use((err, req, res, next) => {
+    const statusCode = err.status || 500
+    logDiagnosticError(err, {
+      req,
+      statusCode,
+      event: statusCode >= 500 ? 'HTTP_SERVER_ERROR' : 'HTTP_CLIENT_ERROR',
+      severity: statusCode >= 500 ? 'error' : 'warn'
+    })
     if (req.path === '/graphql') {
       res.status(err.status || 500).json({
         data: {},

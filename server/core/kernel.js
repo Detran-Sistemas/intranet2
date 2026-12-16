@@ -16,6 +16,14 @@ module.exports = {
       await WIKI.models.onReady
       await WIKI.configSvc.loadFromDb()
       await WIKI.configSvc.applyFlags()
+      try {
+        const appsService = require('../detran/apps/service')
+        await appsService.initCatalog()
+      } catch (appsErr) {
+        if (WIKI.logger) {
+          WIKI.logger.warn(`Detran Apps Catalog Init skipped: ${appsErr.message}`)
+        }
+      }
     } catch (err) {
       WIKI.logger.error('Database Initialization Error: ' + err.message)
       if (WIKI.IS_DEBUG) {

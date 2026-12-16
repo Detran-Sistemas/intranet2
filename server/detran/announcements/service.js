@@ -1,6 +1,7 @@
 const _ = require('lodash')
 const { DateTime } = require('luxon')
 const { checkWorkflowAccess } = require('../workflow/use-cases')
+const { formatSectorLabel } = require('../sectors/service')
 
 const ANNOUNCEMENT_CATEGORIES = {
   URGENT_MAX: 'urgent_max',
@@ -240,6 +241,9 @@ function sanitizeAnnouncementInput(payload, publisherUser = null) {
   const senderRole = (rawRole || defaultRole).slice(0, 140) || null
 
   const requireAck = category === ANNOUNCEMENT_CATEGORIES.URGENT_MAX ? true : Boolean(payload.requireAck)
+  const isFeatured = payload.isFeatured === undefined ?
+    (category === ANNOUNCEMENT_CATEGORIES.URGENT_MAX) :
+    Boolean(payload.isFeatured)
 
   const parsedPoll = parsePollOptions(payload.pollOptions)
   const pollOptions = parsedPoll.length >= 2 ? JSON.stringify(parsedPoll) : null
@@ -277,6 +281,7 @@ function sanitizeAnnouncementInput(payload, publisherUser = null) {
     senderLabel,
     senderRole,
     requireAck,
+    isFeatured,
     pollOptions,
     isActive: payload.isActive === undefined ? true : Boolean(payload.isActive),
     startsAt: normalizeIso(payload.startsAt),
@@ -361,6 +366,274 @@ function sortAnnouncements(items) {
   })
 }
 
+/**
+ * Build an engagement report for publishers (`publish:comunicados` / `manage:system`).
+ * Preserves strict poll vote anonymity: poll options contain only aggregate counts/percents,
+ * and participants are listed alphabetically without optionId/choice or vote timestamps.
+ *
+ * @param {Object} params
+ * @returns {Object}
+ */
+function buildAnnouncementEngagementReport({
+  announcement,
+  evaluation,
+  ackRows = [],
+  reactionRows = [],
+  voteRows = [],
+  usersById = new Map()
+}) {
+  const resolveUser = userId => {
+    const numId = Number(userId)
+    const user = usersById instanceof Map ? usersById.get(numId) : (usersById && usersById[numId])
+    return {
+      userId: numId,
+      name: (user && user.name && String(user.name).trim()) || `Servidor #${numId}`,
+      email: (user && user.email && String(user.email).trim()) || '',
+      jobTitle: (user && user.jobTitle && String(user.jobTitle).trim()) || ''
+    }
+  }
+
+  const currentCycleKey = (evaluation && evaluation.cycleKey) || 'single'
+
+  const ackEntries = (ackRows || [])
+    .map(row => {
+      const info = resolveUser(row.userId)
+      return {
+        ...info,
+        cycleKey: row.cycleKey || 'single',
+        acknowledgedAt: row.acknowledgedAt || null
+      }
+    })
+    .sort((a, b) => String(b.acknowledgedAt || '').localeCompare(String(a.acknowledgedAt || '')))
+
+  const cycleSet = new Set([currentCycleKey])
+  ackEntries.forEach(entry => {
+    if (entry.cycleKey) cycleSet.add(entry.cycleKey)
+  })
+  const cycles = Array.from(cycleSet).sort((a, b) => String(b).localeCompare(String(a)))
+  const currentCycleCount = ackEntries.filter(entry => entry.cycleKey === currentCycleKey).length
+
+  const reactionCounts = {}
+  ALLOWED_REACTIONS.forEach(emoji => {
+    reactionCounts[emoji] = 0
+  })
+
+  const reactionEntries = (reactionRows || [])
+    .filter(row => ALLOWED_REACTIONS.includes(row.emoji))
+    .map(row => {
+      reactionCounts[row.emoji] = (reactionCounts[row.emoji] || 0) + 1
+      const info = resolveUser(row.userId)
+      return {
+        ...info,
+        emoji: row.emoji,
+        createdAt: row.createdAt || null
+      }
+    })
+    .sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')))
+
+  const parsedPollOptions = parsePollOptions(announcement && announcement.pollOptions)
+  let poll = null
+  if (parsedPollOptions.length >= 2) {
+    const optionCounts = {}
+    const validOptionIds = new Set(parsedPollOptions.map(opt => opt.id))
+    const participantIds = new Set()
+    let totalVotes = 0
+
+    ;(voteRows || []).forEach(v => {
+      if (!validOptionIds.has(v.optionId)) return
+      optionCounts[v.optionId] = (optionCounts[v.optionId] || 0) + 1
+      totalVotes += 1
+      participantIds.add(Number(v.userId))
+    })
+
+    const options = parsedPollOptions.map(opt => {
+      const votes = optionCounts[opt.id] || 0
+      const percent = totalVotes > 0 ? Math.round((votes / totalVotes) * 100) : 0
+      return {
+        id: opt.id,
+        text: opt.text,
+        votes,
+        percent
+      }
+    })
+
+    // Strictly anonymous: alphabetically sorted participant list with NO optionId/choice and NO timestamp correlation
+    const participants = Array.from(participantIds)
+      .map(uid => resolveUser(uid))
+      .sort((a, b) => a.name.localeCompare(b.name, 'pt-BR', { sensitivity: 'base' }))
+
+    poll = {
+      anonymous: true,
+      totalVotes,
+      options,
+      participants
+    }
+  }
+
+  const uniqueUsers = new Set()
+  ackEntries.forEach(e => uniqueUsers.add(e.userId))
+  reactionEntries.forEach(e => uniqueUsers.add(e.userId))
+  if (poll) {
+    poll.participants.forEach(p => uniqueUsers.add(p.userId))
+  }
+
+  return {
+    announcement: {
+      id: announcement.id,
+      title: announcement.title,
+      category: announcement.category,
+      requireAck: Boolean(announcement.requireAck || announcement.category === ANNOUNCEMENT_CATEGORIES.URGENT_MAX),
+      recurrenceType: announcement.recurrenceType || 'none',
+      currentCycleKey
+    },
+    summary: {
+      ackCountCurrentCycle: currentCycleCount,
+      ackCountTotal: ackEntries.length,
+      reactionCount: reactionEntries.length,
+      pollVoteCount: poll ? poll.totalVotes : 0,
+      uniqueEngagedUsers: uniqueUsers.size
+    },
+    acks: {
+      currentCycleKey,
+      currentCycleCount,
+      totalAllCycles: ackEntries.length,
+      cycles,
+      entries: ackEntries
+    },
+    reactions: {
+      counts: reactionCounts,
+      total: reactionEntries.length,
+      entries: reactionEntries
+    },
+    poll
+  }
+}
+
+/**
+ * Parse a group/user permissions value safely into an array of strings.
+ *
+ * @param {Array<string>|string|null} rawPerms
+ * @returns {Array<string>}
+ */
+function parsePermissionsList(rawPerms) {
+  if (Array.isArray(rawPerms)) return rawPerms
+  if (typeof rawPerms === 'string' && rawPerms.trim()) {
+    try {
+      const parsed = JSON.parse(rawPerms)
+      return Array.isArray(parsed) ? parsed : []
+    } catch (err) {
+      return []
+    }
+  }
+  return []
+}
+
+/**
+ * Determine whether a database user record (with optional `groups` relation)
+ * holds announcement publishing capability (`publish:comunicados` or `manage:system`).
+ *
+ * @param {Object|null} userRow
+ * @returns {boolean}
+ */
+function isUserAnnouncementPublisher(userRow) {
+  if (!userRow) return false
+  const id = Number(userRow.id)
+  if (!Number.isInteger(id) || id <= 0 || id === 2) return false
+  if (userRow.isActive === false) return false
+  const name = String(userRow.name || '').trim()
+  if (!name || name.toLowerCase() === 'guest') return false
+  if (id === 1) return true
+
+  const directPerms = parsePermissionsList(userRow.permissions)
+  if (directPerms.includes('publish:comunicados') || directPerms.includes('manage:system')) {
+    return true
+  }
+
+  const groups = Array.isArray(userRow.groups) ? userRow.groups : []
+  return groups.some(grp => {
+    const perms = parsePermissionsList(grp && grp.permissions)
+    return perms.includes('publish:comunicados') || perms.includes('manage:system')
+  })
+}
+
+/**
+ * Build strict, deduplicated, sorted lists of:
+ * 1) Active users with publisher permission (`publish:comunicados` / `manage:system`), and
+ * 2) Active institutional sectors from the `detranSectors` table.
+ *
+ * @param {Object} params
+ * @returns {{
+ *   senders: Array<{ id: number, label: string, email: string, jobTitle: string, matchedSector: string }>,
+ *   sectors: Array<{ id: number, name: string, acronym: string, label: string }>,
+ *   roles: Array<string>
+ * }}
+ */
+function buildSenderOptions({ users = [], sectors = [] } = {}) {
+  const ptSort = (a, b) => a.localeCompare(b, 'pt-BR', { sensitivity: 'base' })
+
+  // 1. Active sectors from `detranSectors`
+  const sectorMap = new Map()
+  const activeSectors = (sectors || [])
+    .filter(s => s && s.isActive !== false && String(s.name || '').trim())
+    .sort((a, b) => {
+      const orderDiff = Number(a.sortOrder || 0) - Number(b.sortOrder || 0)
+      if (orderDiff !== 0) return orderDiff
+      return ptSort(String(a.name || ''), String(b.name || ''))
+    })
+
+  activeSectors.forEach(s => {
+    const label = formatSectorLabel(s)
+    if (!label) return
+    const key = label.toLowerCase()
+    if (!sectorMap.has(key)) {
+      sectorMap.set(key, {
+        id: Number(s.id || 0),
+        name: String(s.name || '').trim(),
+        acronym: s.acronym ? String(s.acronym).trim() : '',
+        label
+      })
+    }
+  })
+
+  const normalizedSectors = Array.from(sectorMap.values())
+  const roles = normalizedSectors.map(s => s.label)
+
+  const matchUserSector = userRow => {
+    const hints = [userRow.jobTitle, userRow.location]
+      .map(v => String(v || '').trim().toLowerCase())
+      .filter(Boolean)
+    if (hints.length === 0) return ''
+    const matched = normalizedSectors.find(sec => {
+      const n = sec.name.toLowerCase()
+      const l = sec.label.toLowerCase()
+      const a = sec.acronym.toLowerCase()
+      return hints.some(h => h === l || h === n || (a && (h === a || h.includes(`(${a})`))))
+    })
+    return matched ? matched.label : ''
+  }
+
+  // 2. Active users carrying `publish:comunicados` or `manage:system`
+  const senderMap = new Map()
+  ;(users || []).forEach(u => {
+    if (!isUserAnnouncementPublisher(u)) return
+    const label = String(u.name || '').trim()
+    const key = label.toLowerCase()
+    if (!senderMap.has(key)) {
+      senderMap.set(key, {
+        id: Number(u.id),
+        label,
+        email: String(u.email || '').trim(),
+        jobTitle: String(u.jobTitle || '').trim(),
+        matchedSector: matchUserSector(u)
+      })
+    }
+  })
+
+  const senders = Array.from(senderMap.values()).sort((a, b) => ptSort(a.label, b.label))
+
+  return { senders, sectors: normalizedSectors, roles }
+}
+
 module.exports = {
   ANNOUNCEMENT_CATEGORIES,
   VALID_CATEGORIES,
@@ -369,11 +642,14 @@ module.exports = {
   ALLOWED_REACTIONS,
   CATEGORY_PRIORITY,
   canPublishAnnouncements,
+  isUserAnnouncementPublisher,
   parseRecurrenceConfig,
   parsePollOptions,
   evaluateRecurrenceWindow,
   sanitizeAnnouncementInput,
   buildReactionsState,
   buildPollState,
+  buildAnnouncementEngagementReport,
+  buildSenderOptions,
   sortAnnouncements
 }

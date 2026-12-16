@@ -7,6 +7,50 @@ const AUTHOR_VIEW_PERMISSIONS = [
   'manage:system'
 ]
 
+const WORKFLOW_AUTHOR_PERMISSIONS = ['review:pages', 'approve:pages']
+
+function extractGlobalPermissions(user, resolvedAuth) {
+  if (!user) return []
+  if (Array.isArray(user.permissions)) {
+    return user.permissions
+  }
+  if (typeof user.getGlobalPermissions === 'function') {
+    try {
+      const perms = user.getGlobalPermissions()
+      if (Array.isArray(perms)) return perms
+    } catch (err) {}
+  }
+  if (Array.isArray(user.groups) && resolvedAuth && resolvedAuth.groups) {
+    const out = new Set()
+    for (const grp of user.groups) {
+      const gid = (grp && typeof grp === 'object') ? grp.id : grp
+      const grpPerms = resolvedAuth.groups[gid] && resolvedAuth.groups[gid].permissions
+      if (Array.isArray(grpPerms)) {
+        grpPerms.forEach(p => out.add(p))
+      }
+    }
+    return Array.from(out)
+  }
+  return []
+}
+
+function hasScopedWorkflowAuthorRules(user, resolvedAuth) {
+  if (!user || !Array.isArray(user.groups) || !resolvedAuth || !resolvedAuth.groups) {
+    return false
+  }
+  for (const grp of user.groups) {
+    const gid = (grp && typeof grp === 'object') ? grp.id : grp
+    const rules = resolvedAuth.groups[gid] && resolvedAuth.groups[gid].pageRules
+    if (!Array.isArray(rules)) continue
+    for (const rule of rules) {
+      if (rule && Array.isArray(rule.roles) && rule.roles.some(r => WORKFLOW_AUTHOR_PERMISSIONS.includes(r))) {
+        return true
+      }
+    }
+  }
+  return false
+}
+
 /**
  * Determine whether a user is allowed to view document/history authors.
  * Restricted exclusively to higher-level roles: reviewers, approvers,
@@ -18,19 +62,41 @@ const AUTHOR_VIEW_PERMISSIONS = [
  * @returns {boolean}
  */
 function canViewAuthors(user, pageContext = null, authApi = null) {
-  if (!user || !user.id || Number(user.id) <= 0 || Number(user.id) === 2) {
+  if (!user || user.id === undefined || user.id === null) {
     return false
   }
-  if (Number(user.id) === 1) {
+  const numericId = Number(user.id)
+  if (!Number.isFinite(numericId) || numericId <= 0 || numericId === 2) {
+    return false
+  }
+  if (numericId === 1) {
     return true
   }
 
   const resolvedAuth = authApi || (typeof global !== 'undefined' && global.WIKI && global.WIKI.auth) || null
 
   if (resolvedAuth && typeof resolvedAuth.checkAccess === 'function') {
-    if (resolvedAuth.checkAccess(user, ['manage:pages', 'manage:system'], pageContext)) {
+    if (resolvedAuth.checkAccess(user, ['manage:system'], pageContext)) {
       return true
     }
+
+    const hasPathContext = Boolean(pageContext && typeof pageContext.path === 'string')
+    if (hasPathContext && !resolvedAuth.checkAccess(user, ['read:pages'], pageContext)) {
+      return false
+    }
+
+    if (resolvedAuth.checkAccess(user, AUTHOR_VIEW_PERMISSIONS, pageContext)) {
+      return true
+    }
+
+    if (hasPathContext && !hasScopedWorkflowAuthorRules(user, resolvedAuth)) {
+      const globalPerms = extractGlobalPermissions(user, resolvedAuth)
+      if (globalPerms.some(p => WORKFLOW_AUTHOR_PERMISSIONS.includes(p))) {
+        return true
+      }
+    }
+
+    return false
   }
 
   return Boolean(checkWorkflowAccess(user, AUTHOR_VIEW_PERMISSIONS, pageContext))

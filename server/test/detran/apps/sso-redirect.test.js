@@ -242,5 +242,27 @@ describe('Detran-MG SSO Hub & ?returnApp= Redirection Flow (Unit & Route Handler
         expectedServicedeskSsoUrl
       )
     })
+
+    test('Aplicação marcada com isComingSoon retorna resolvedSsoUrl null em buildSsoUrl e listUserApps', () => {
+      const customCatalog = new appsCatalog.AppsCatalog([
+        {
+          id: 'em-breve-app',
+          nome: 'Novo Sistema',
+          url: 'https://novo.detran.mg.gov.br',
+          authType: 'sso',
+          isActive: true,
+          isComingSoon: true,
+          allowedGroups: []
+        }
+      ])
+      const appObj = customCatalog.getApp('em-breve-app')
+      expect(appObj.isComingSoon).toBe(true)
+      expect(customCatalog.buildSsoUrl(appObj, userAuthenticated)).toBeNull()
+
+      const list = customCatalog.listUserApps(userAuthenticated)
+      expect(list).toHaveLength(1)
+      expect(list[0].isComingSoon).toBe(true)
+      expect(list[0].resolvedSsoUrl).toBeNull()
+    })
   })
 })

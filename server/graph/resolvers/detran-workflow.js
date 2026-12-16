@@ -6,6 +6,7 @@ const { validatePath, normalizePath } = require('../../detran/workflow/path-vali
 const DetranWfDraft = require('../../models/detranWfDraft')
 const DetranWfComment = require('../../models/detranWfComment')
 const eventsDispatcher = require('../../detran/workflow/events-dispatcher')
+const { logUserActivity } = require('../../helpers/user-activity-logger')
 const {
   resolveEffectiveLocale,
   checkWorkflowAccess,
@@ -495,6 +496,22 @@ module.exports = {
           comment: args.comment,
           user
         })
+        logUserActivity({
+          req: context && context.req,
+          user,
+          event: 'WORKFLOW_SUBMITTED',
+          category: 'workflow',
+          action: 'submit',
+          outcome: 'success',
+          locale: formatted && formatted.locale,
+          target: `draft:${args.id}`,
+          details: {
+            draftId: Number(args.id),
+            path: formatted && formatted.path,
+            approvalMode: formatted && formatted.approvalMode,
+            state: formatted && formatted.state
+          }
+        })
         return {
           responseResult: graphHelper.generateSuccess('Documento submetido para revisão com sucesso.'),
           draft: formatted
@@ -532,6 +549,21 @@ module.exports = {
         eventsDispatcher.dispatch('wf:retracted', { draft: result.draft, user, comment: args.comment })
 
         const formatted = await formatDraft(result.draft)
+        logUserActivity({
+          req: context && context.req,
+          user,
+          event: 'WORKFLOW_RETRACTED',
+          category: 'workflow',
+          action: 'retract',
+          outcome: 'success',
+          locale: formatted && formatted.locale,
+          target: `draft:${args.id}`,
+          details: {
+            draftId: Number(args.id),
+            path: formatted && formatted.path,
+            state: formatted && formatted.state
+          }
+        })
         return {
           responseResult: graphHelper.generateSuccess('Documento puxado de volta para edição com sucesso.'),
           draft: formatted
@@ -551,6 +583,21 @@ module.exports = {
           id: args.id,
           comment: args.comment,
           user
+        })
+        logUserActivity({
+          req: context && context.req,
+          user,
+          event: 'WORKFLOW_CHANGES_REQUESTED',
+          category: 'workflow',
+          action: 'reject',
+          outcome: 'success',
+          locale: formatted && formatted.locale,
+          target: `draft:${args.id}`,
+          details: {
+            draftId: Number(args.id),
+            path: formatted && formatted.path,
+            state: formatted && formatted.state
+          }
         })
         return {
           responseResult: graphHelper.generateSuccess('Ajustes solicitados ao autor com sucesso.'),
@@ -594,6 +641,21 @@ module.exports = {
           targetPath: args.targetPath,
           user
         })
+        logUserActivity({
+          req: context && context.req,
+          user,
+          event: 'WORKFLOW_STEP_APPROVED',
+          category: 'workflow',
+          action: 'approve',
+          outcome: 'success',
+          locale: formatted && formatted.locale,
+          target: `draft:${args.id}`,
+          details: {
+            draftId: Number(args.id),
+            path: formatted && formatted.path,
+            state: formatted && formatted.state
+          }
+        })
         return {
           responseResult: graphHelper.generateSuccess('Nível 1 aprovado com sucesso. Encaminhado para homologação final.'),
           draft: formatted
@@ -614,6 +676,22 @@ module.exports = {
           comment: args.comment,
           targetPath: args.targetPath,
           user
+        })
+        logUserActivity({
+          req: context && context.req,
+          user,
+          event: 'WORKFLOW_PUBLISHED',
+          category: 'workflow',
+          action: 'publish',
+          outcome: 'success',
+          locale: formatted && formatted.locale,
+          target: `page:${pageId || (formatted && formatted.path) || args.id}`,
+          details: {
+            draftId: Number(args.id),
+            pageId: pageId || null,
+            path: formatted && formatted.path,
+            state: formatted && formatted.state
+          }
         })
         return {
           responseResult: graphHelper.generateSuccess('Documento publicado oficialmente com sucesso.'),
@@ -847,6 +925,21 @@ module.exports = {
         eventsDispatcher.dispatch('wf:revalidated', { draft: result.draft, user, comment: args.comment })
 
         const formatted = await formatDraft(result.draft)
+        logUserActivity({
+          req: context && context.req,
+          user,
+          event: 'WORKFLOW_REVALIDATED',
+          category: 'workflow',
+          action: 'revalidate',
+          outcome: 'success',
+          locale: formatted && formatted.locale,
+          target: `draft:${args.id}`,
+          details: {
+            draftId: Number(args.id),
+            path: formatted && formatted.path,
+            state: formatted && formatted.state
+          }
+        })
         return {
           responseResult: graphHelper.generateSuccess('Vigência revalidada com sucesso.'),
           draft: formatted

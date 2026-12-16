@@ -2,6 +2,7 @@
   transition(name='detran-banner-fade')
     .detran-urgent-strip(
       v-if='banner'
+      :class='{ "is-glass": glass }'
       role='alert'
       aria-live='assertive'
       @click='openUrgentInModal'
@@ -14,6 +15,9 @@
         .detran-urgent-strip__info
           .detran-urgent-strip__meta
             span.detran-urgent-strip__pill Extremamente Urgente
+            span.detran-urgent-strip__acked-pill(v-if='banner.acknowledged')
+              v-icon(size='12' color='#15803d') mdi-check-circle
+              span Ciente
             span.detran-urgent-strip__author
               | Emitido por #[strong {{ banner.senderLabel || 'Comunicação Interna' }}]
               template(v-if='banner.senderRole')  • {{ banner.senderRole }}
@@ -37,7 +41,8 @@ import { formatRecurrenceSummary } from '../../helpers/announcements'
 export default {
   name: 'UrgentBanner',
   props: {
-    showAcknowledged: { type: Boolean, default: false }
+    showAcknowledged: { type: Boolean, default: false },
+    glass: { type: Boolean, default: false }
   },
   data () {
     return {
@@ -102,12 +107,51 @@ export default {
   padding: 1rem 1.375rem;
   border-radius: $radius-xl;
   background: #fef2f2;
-  border: 1px solid #fecaca;
+  border: none;
   border-left: 4px solid #ef4444;
-  box-shadow: $shadow-soft;
+  box-shadow: 0 4px 14px -4px rgba(239, 68, 68, 0.16), 0 1px 3px rgba(15, 23, 42, 0.06);
   cursor: pointer;
   font-family: $font-family-base;
   transition: transform 0.25s cubic-bezier(0.4, 0, 0.2, 1), box-shadow 0.25s cubic-bezier(0.4, 0, 0.2, 1);
+
+  &.is-glass {
+    margin-bottom: 0;
+    background: rgba(185, 28, 28, 0.34);
+    backdrop-filter: blur(18px) saturate(140%);
+    -webkit-backdrop-filter: blur(18px) saturate(140%);
+    border-left: 4px solid #f87171;
+    box-shadow: 0 10px 26px -8px rgba(0, 0, 0, 0.34), 0 2px 8px rgba(0, 0, 0, 0.18);
+
+    .detran-urgent-strip__icon-box {
+      background: rgba(254, 226, 226, 0.2);
+    }
+
+    .detran-urgent-strip__author {
+      color: #fecaca;
+
+      strong {
+        color: #ffffff;
+      }
+    }
+
+    .detran-urgent-strip__title {
+      color: #ffffff;
+    }
+
+    .detran-urgent-strip__rec {
+      background: rgba(255, 255, 255, 0.16);
+      color: #fee2e2;
+    }
+
+    &:hover {
+      background: rgba(185, 28, 28, 0.44);
+      box-shadow: 0 14px 30px -8px rgba(0, 0, 0, 0.42);
+
+      .detran-urgent-strip__title {
+        color: #ffffff;
+      }
+    }
+  }
 
   &:hover {
     transform: translateY(-2px);
@@ -191,6 +235,20 @@ export default {
     font-weight: 700;
     text-transform: uppercase;
     letter-spacing: 0.05em;
+  }
+
+  &__acked-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 2px 8px;
+    border-radius: $radius-sm;
+    background: #dcfce7;
+    color: #166534;
+    font-size: 10px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
   }
 
   &__author {

@@ -50,35 +50,58 @@
 
         v-row(dense)
           v-col(cols='12', sm='6')
-            v-text-field(
+            v-autocomplete(
               v-model='form.senderLabel'
+              :items='publisherSelectItems'
+              item-text='label'
+              item-value='label'
+              :loading='loadingSenderOptions'
               label='Emissor / Nome exibido'
               :placeholder='defaultUserName'
               outlined
               dense
+              clearable
               color='#288b4a'
               hide-details='auto'
+              no-data-text='Nenhum usuário publicador encontrado'
+              :menu-props='{ maxHeight: 240, offsetY: true }'
               class='mb-3'
+              @change='onSenderLabelSelected'
             )
+              template(v-slot:item='{ item }')
+                v-list-item-content
+                  v-list-item-title.text-body-2.font-weight-medium {{ item.label }}
+                  v-list-item-subtitle.text-caption(v-if='item.subtitle') {{ item.subtitle }}
           v-col(cols='12', sm='6')
-            v-text-field(
+            v-autocomplete(
               v-model='form.senderRole'
-              label='Setor / Cargo do Emissor'
-              placeholder='Ex: Diretoria de Comunicação (ASCOM)'
+              :items='sectorSelectItems'
+              item-text='label'
+              item-value='label'
+              :loading='loadingSenderOptions'
+              label='Setor do Emissor'
+              placeholder='Selecione um setor cadastrado...'
               outlined
               dense
+              clearable
               color='#288b4a'
               hide-details='auto'
+              no-data-text='Nenhum setor ativo cadastrado (Admin > Setores & Unidades)'
+              :menu-props='{ maxHeight: 240, offsetY: true }'
               class='mb-3'
             )
+              template(v-slot:item='{ item }')
+                v-list-item-content
+                  v-list-item-title.text-body-2.font-weight-medium {{ item.label }}
+                  v-list-item-subtitle.text-caption(v-if='item.subtitle') {{ item.subtitle }}
 
         .detran-ann-editor__critical-preview(v-if='form.category === "urgent_max"')
           .detran-ann-editor__critical-avatar {{ previewInitials }}
           div
             .detran-ann-editor__critical-overline Comunicado oficial emitido por (Destaque Extremamente Urgente)
             .detran-ann-editor__critical-name
-              | {{ (form.senderLabel || defaultUserName).trim() }}
-              span(v-if='form.senderRole')  • {{ form.senderRole }}
+              | {{ effectiveSenderLabel || defaultUserName }}
+              span(v-if='effectiveSenderRole')  • {{ effectiveSenderRole }}
 
         //- Editor rico de conteúdo + cola/recorte/formatação de imagens
         .detran-ann-editor__rich-box.mb-4(:class='{ "is-dragging": isContentDragging }')
@@ -281,6 +304,17 @@
               option(value='7d') 7 dias
               option(value='custom') Datas personalizadas
 
+          label.detran-ann-editor__option-box.is-featured
+            input(
+              type='checkbox'
+              v-model='form.isFeatured'
+            )
+            div
+              .detran-ann-editor__option-title
+                v-icon(size='14' color='#d97706' class='mr-1') mdi-star
+                | Destacar no Slide da Home
+              .detran-ann-editor__option-sub Exibe este comunicado com prioridade nos slides da Home (padrão em Extremamente Urgente)
+
         v-row(dense, v-if='form.ttlPreset === "custom"', class='mb-2')
           v-col(cols='12', sm='6')
             v-text-field(
@@ -429,6 +463,7 @@ const createEmptyForm = () => ({
   senderLabel: '',
   senderRole: '',
   requireAck: false,
+  isFeatured: true,
   ttlPreset: '7d',
   startsAtLocal: '',
   endsAtLocal: '',
@@ -455,6 +490,10 @@ export default {
     return {
       saving: false,
       formError: '',
+      loadingSenderOptions: false,
+      suppressCategoryFeaturedSync: false,
+      senderEntries: [],
+      sectorEntries: [],
       previewMode: false,
       isContentDragging: false,
       showLinkHelper: false,
@@ -489,8 +528,37 @@ export default {
     effectiveRequireAck () {
       return this.form.category === 'urgent_max' ? true : Boolean(this.form.requireAck)
     },
+    publisherSelectItems () {
+      const items = this.senderEntries.map(entry => ({
+        label: entry.label,
+        subtitle: [entry.jobTitle, entry.email].filter(Boolean).join(' • '),
+        matchedSector: entry.matchedSector || ''
+      }))
+      const current = String(this.form.senderLabel || '').trim()
+      if (current && !items.some(i => i.label.toLowerCase() === current.toLowerCase())) {
+        items.push({ label: current, subtitle: 'Valor atual', matchedSector: '' })
+      }
+      return items
+    },
+    sectorSelectItems () {
+      const items = this.sectorEntries.map(sec => ({
+        label: sec.label,
+        subtitle: sec.acronym ? `Sigla: ${sec.acronym}` : ''
+      }))
+      const current = String(this.form.senderRole || '').trim()
+      if (current && !items.some(i => i.label.toLowerCase() === current.toLowerCase())) {
+        items.push({ label: current, subtitle: 'Valor anterior' })
+      }
+      return items
+    },
+    effectiveSenderLabel () {
+      return String(this.form.senderLabel || '').trim()
+    },
+    effectiveSenderRole () {
+      return String(this.form.senderRole || '').trim()
+    },
     previewInitials () {
-      return getInitials(this.form.senderLabel || this.defaultUserName)
+      return getInitials(this.effectiveSenderLabel || this.defaultUserName)
     },
     extractedImages () {
       return extractAnnouncementImages(this.form.content)
@@ -503,6 +571,13 @@ export default {
     value (opened) {
       if (opened) {
         this.initForm()
+        this.loadSenderOptions()
+      }
+    },
+    'form.category' (nextCategory, prevCategory) {
+      if (this.suppressCategoryFeaturedSync) return
+      if (nextCategory === 'urgent_max' && prevCategory !== 'urgent_max') {
+        this.form.isFeatured = true
       }
     }
   },
@@ -515,6 +590,7 @@ export default {
       return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`
     },
     initForm () {
+      this.suppressCategoryFeaturedSync = true
       this.formError = ''
       this.previewMode = false
       this.isContentDragging = false
@@ -541,6 +617,7 @@ export default {
           senderLabel: item.senderLabel || '',
           senderRole: item.senderRole || '',
           requireAck: Boolean(item.requireAck),
+          isFeatured: Boolean(item.isFeatured),
           ttlPreset: (item.startsAt || item.endsAt) ? 'custom' : 'none',
           startsAtLocal: this.toLocalInput(item.startsAt),
           endsAtLocal: this.toLocalInput(item.endsAt),
@@ -557,8 +634,47 @@ export default {
         this.form = {
           ...createEmptyForm(),
           senderLabel: this.rawUserName && this.rawUserName !== 'Guest' ? this.rawUserName : '',
-          senderRole: this.rawJobTitle || ''
+          senderRole: ''
         }
+      }
+      this.$nextTick(() => {
+        this.suppressCategoryFeaturedSync = false
+      })
+    },
+    async loadSenderOptions () {
+      this.loadingSenderOptions = true
+      try {
+        const resp = await fetch('/api/detran/announcements/sender-options', {
+          credentials: 'same-origin',
+          headers: { Accept: 'application/json' }
+        })
+        if (!resp.ok) return
+        const data = await resp.json()
+        if (data && data.ok) {
+          this.senderEntries = Array.isArray(data.senders) ? data.senders : []
+          this.sectorEntries = Array.isArray(data.sectors) ? data.sectors : []
+          if (!this.editingItem && this.form.senderLabel) {
+            const matched = this.senderEntries.find(e => e.label.toLowerCase() === String(this.form.senderLabel).trim().toLowerCase())
+            if (matched) {
+              this.form.senderLabel = matched.label
+              if (!this.form.senderRole && matched.matchedSector) {
+                this.form.senderRole = matched.matchedSector
+              }
+            }
+          }
+        }
+      } catch (err) {
+        // Falha silenciosa mantendo estado atual
+      } finally {
+        this.loadingSenderOptions = false
+      }
+    },
+    onSenderLabelSelected (selectedValue) {
+      const clean = String(selectedValue || '').trim()
+      if (!clean) return
+      const match = this.senderEntries.find(e => e.label.toLowerCase() === clean.toLowerCase())
+      if (match && match.matchedSector && !this.form.senderRole) {
+        this.form.senderRole = match.matchedSector
       }
     },
     toggleWeekday (day) {
@@ -599,9 +715,10 @@ export default {
           title: this.form.title,
           content: this.form.content,
           category: this.form.category,
-          senderLabel: this.form.senderLabel,
-          senderRole: this.form.senderRole,
+          senderLabel: this.effectiveSenderLabel,
+          senderRole: this.effectiveSenderRole,
           requireAck: this.effectiveRequireAck,
+          isFeatured: Boolean(this.form.isFeatured),
           pollOptions,
           isActive: this.editingItem ? Boolean(this.form.isActive) : true,
           startsAt,
@@ -941,6 +1058,12 @@ export default {
     &.is-ttl {
       justify-content: space-between;
       cursor: default;
+    }
+
+    &.is-featured {
+      grid-column: 1 / -1;
+      background: #fffbeb;
+      border-color: #fde68a;
     }
 
     input[type='checkbox'] {
