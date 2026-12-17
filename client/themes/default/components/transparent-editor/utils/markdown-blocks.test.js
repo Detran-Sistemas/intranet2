@@ -6,6 +6,9 @@ import {
   detectRawBlockKind,
   parseRawCodeBlock,
   serializeRawCodeBlock,
+  extractDrawioBase64,
+  decodeDrawioBase64Xml,
+  serializeDrawioBlock,
   parseRawTable,
   serializeRawTable,
   insertTableRow,
@@ -253,5 +256,17 @@ describe('transparent-editor/markdown-blocks', () => {
     const qText = parseRawQuote('> Primeira linha\n> Segunda linha')
     expect(qText).toBe('Primeira linha\nSegunda linha')
     expect(serializeRawQuote('Primeira linha\nSegunda linha')).toBe('> Primeira linha\n> Segunda linha')
+  })
+
+  it('extracts, decodes and serializes Draw.io base64 diagram blocks for editing', () => {
+    const sampleSvg = '<svg xmlns="http://www.w3.org/2000/svg" content="&lt;mxfile&gt;&lt;diagram&gt;Fluxo Detran-MG&lt;/diagram&gt;&lt;/mxfile&gt;"><g></g></svg>'
+    const b64 = Buffer.from(sampleSvg, 'utf8').toString('base64')
+    const fenced = serializeDrawioBlock(b64)
+
+    expect(fenced).toBe(`\`\`\`diagram\n${b64}\n\`\`\``)
+    expect(detectRawBlockKind(fenced)).toBe('diagram')
+    expect(extractDrawioBase64(fenced)).toBe(b64)
+    expect(decodeDrawioBase64Xml(fenced)).toBe(sampleSvg)
+    expect(decodeDrawioBase64Xml('invalid***base64')).toBe('')
   })
 })

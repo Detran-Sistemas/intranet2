@@ -365,11 +365,11 @@ describe('Detran User Profile, First-Login Onboarding & Birthdays (LGPD)', () =>
       expect(initial.body.sectors.length).toBeGreaterThanOrEqual(1)
       expect(initial.body.presetAvatars.length).toBe(PRESET_AVATARS.length)
 
-      // 2. Skip onboarding
+      // 2. Skip onboarding (must still require onboarding on next login until fully completed)
       const skipped = await dispatchRequest(app, { method: 'POST', url: '/api/detran/profile/onboarding/skip' })
       expect(skipped.status).toBe(200)
       expect(skipped.body.profile.onboardingStatus).toBe('skipped')
-      expect(skipped.body.profile.shouldShowOnboarding).toBe(false)
+      expect(skipped.body.profile.shouldShowOnboarding).toBe(true)
 
       // 3. Complete onboarding with sectorId, birthday, preferences, and preset avatar
       const firstSector = initial.body.sectors[0]

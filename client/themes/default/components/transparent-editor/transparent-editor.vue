@@ -24,6 +24,21 @@
     @insert='onInsertMedia'
   )
 
+  //- Modal de Edição de Diagramas (Draw.io)
+  drawio-editor-modal(
+    v-model='dialogDrawio'
+    :initial-xml='drawioInitialXml'
+    :title='pageTitle || "Diagrama"'
+    @save='onSaveDrawioDiagram'
+  )
+
+  //- Modal de Edição de Diagramas (Mermaid)
+  mermaid-editor-modal(
+    v-model='dialogMermaid'
+    :initial-code='mermaidInitialCode'
+    @save='onSaveMermaidDiagram'
+  )
+
   //- Banner de Upload Automático de Imagem no Smart Paste
   .smart-paste-upload-banner(v-if='uploadingImageStatus')
     v-progress-circular(indeterminate size='15' width='2' color='#15803d')
@@ -45,6 +60,8 @@
       @smart-paste='onSmartPaste'
       @transform-block='onTransformBlock'
       @open-link-popover='onOpenLinkPopover'
+      @edit-diagram='onEditDiagram'
+      @edit-mermaid='onEditMermaid'
       @drag-start='onBlockDragStart'
       @drop-block='onBlockDrop'
       @drag-end='onBlockDragEnd'
@@ -82,6 +99,14 @@ import BlockItem from './block-item.vue'
 import SlashMenu from './slash-menu.vue'
 import FloatingToolbar from './floating-toolbar.vue'
 import MediaUploadModal from './media-upload-modal.vue'
+import DrawioEditorModal from './drawio-editor-modal.vue'
+import MermaidEditorModal from './mermaid-editor-modal.vue'
+import {
+  parseRawCodeBlock,
+  serializeRawCodeBlock,
+  decodeDrawioBase64Xml,
+  serializeDrawioBlock
+} from './utils/markdown-blocks'
 import {
   initEditorBlocks,
   updateBlockAt,
@@ -106,7 +131,9 @@ export default {
     BlockItem,
     SlashMenu,
     FloatingToolbar,
-    MediaUploadModal
+    MediaUploadModal,
+    DrawioEditorModal,
+    MermaidEditorModal
   },
   props: {
     initialMarkdown: {
@@ -142,6 +169,12 @@ export default {
       activeBlockIndex: null,
       dialogMedia: false,
       mediaInsertIndex: null,
+      dialogDrawio: false,
+      drawioBlockIndex: null,
+      drawioInitialXml: '',
+      dialogMermaid: false,
+      mermaidBlockIndex: null,
+      mermaidInitialCode: '',
       debounceTimer: null,
       uploadingImageStatus: '',
       prePasteSnapshot: null,
@@ -361,6 +394,14 @@ export default {
       if (type === 'image') {
         this.mediaInsertIndex = index
         this.dialogMedia = true
+      } else if (type === 'diagram') {
+        this.drawioBlockIndex = index
+        this.drawioInitialXml = ''
+        this.dialogDrawio = true
+      } else if (type === 'mermaid') {
+        this.mermaidBlockIndex = index
+        this.mermaidInitialCode = 'graph TD\n  A[Início] --> B[Próximo passo]'
+        this.dialogMermaid = true
       } else {
         const transformed = applySlashCommandToBlock(this.blocks[index], type)
         this.blocks = updateBlockAt(this.blocks, index, transformed)
@@ -384,6 +425,47 @@ export default {
           item.focus({ caretAtEnd: true })
         }
       })
+    },
+    onEditMermaid ({ index, rawText }) {
+      const parsed = parseRawCodeBlock(rawText || '')
+      this.mermaidBlockIndex = index
+      this.mermaidInitialCode = (parsed && parsed.code) || ''
+      this.dialogMermaid = true
+    },
+    onSaveMermaidDiagram (code) {
+      const targetIndex = this.mermaidBlockIndex !== null ? this.mermaidBlockIndex : this.blocks.length - 1
+      const mermaidMarkdown = serializeRawCodeBlock({ fence: '```', lang: 'mermaid', code })
+      if (!mermaidMarkdown || targetIndex < 0 || !this.blocks[targetIndex]) return
+      this.onUpdateBlock({
+        index: targetIndex,
+        block: {
+          ...this.blocks[targetIndex],
+          type: 'raw',
+          text: mermaidMarkdown
+        }
+      })
+      this.mermaidBlockIndex = null
+      this.mermaidInitialCode = ''
+    },
+    onEditDiagram ({ index, rawText }) {
+      this.drawioBlockIndex = index
+      this.drawioInitialXml = decodeDrawioBase64Xml(rawText || '')
+      this.dialogDrawio = true
+    },
+    onSaveDrawioDiagram (base64Payload) {
+      const targetIndex = this.drawioBlockIndex !== null ? this.drawioBlockIndex : this.blocks.length - 1
+      const diagramMarkdown = serializeDrawioBlock(base64Payload)
+      if (!diagramMarkdown || targetIndex < 0 || !this.blocks[targetIndex]) return
+      this.onUpdateBlock({
+        index: targetIndex,
+        block: {
+          ...this.blocks[targetIndex],
+          type: 'raw',
+          text: diagramMarkdown
+        }
+      })
+      this.drawioBlockIndex = null
+      this.drawioInitialXml = ''
     },
     onInsertMedia ({ src, alt }) {
       const index = this.mediaInsertIndex !== null ? this.mediaInsertIndex : this.blocks.length

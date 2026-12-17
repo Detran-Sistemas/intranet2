@@ -566,7 +566,7 @@ export default {
         this.hydrateFormFromProfile(data.profile || {})
         this.loaded = true
 
-        if (allowAutoOpen && data.profile && data.profile.shouldShowOnboarding) {
+        if (allowAutoOpen && data.profile && data.profile.shouldShowOnboarding && !this.isSkippedForCurrentLogin()) {
           if (this.autoOpenTimer) clearTimeout(this.autoOpenTimer)
           this.autoOpenTimer = setTimeout(() => {
             if (this.hasUrgentAnnouncementBlocking) {
@@ -724,10 +724,51 @@ export default {
       }
     },
 
+    getCurrentLoginSessionKey () {
+      const userState = (this.$store && this.$store.state && this.$store.state.user) || {}
+      const uid = userState.id || 'anon'
+      const iat = userState.iat || 'session'
+      return {
+        storageKey: `detran_onboarding_skipped_login_${uid}`,
+        sessionToken: String(iat)
+      }
+    },
+
+    isSkippedForCurrentLogin () {
+      try {
+        if (typeof window === 'undefined' || !window.sessionStorage) return false
+        const { storageKey, sessionToken } = this.getCurrentLoginSessionKey()
+        return window.sessionStorage.getItem(storageKey) === sessionToken
+      } catch (err) {
+        return false
+      }
+    },
+
+    markSkippedForCurrentLogin () {
+      try {
+        if (typeof window === 'undefined' || !window.sessionStorage) return
+        const { storageKey, sessionToken } = this.getCurrentLoginSessionKey()
+        window.sessionStorage.setItem(storageKey, sessionToken)
+      } catch (err) {
+        // Ignore storage restrictions
+      }
+    },
+
+    clearSkippedForCurrentLogin () {
+      try {
+        if (typeof window === 'undefined' || !window.sessionStorage) return
+        const { storageKey } = this.getCurrentLoginSessionKey()
+        window.sessionStorage.removeItem(storageKey)
+      } catch (err) {
+        // Ignore storage restrictions
+      }
+    },
+
     async skipOnboarding () {
       if (this.skipping || this.submitting) return
       this.skipping = true
       this.feedback = { type: 'success', text: '' }
+      this.markSkippedForCurrentLogin()
       try {
         const resp = await fetch('/api/detran/profile/onboarding/skip', {
           method: 'POST',
@@ -789,6 +830,7 @@ export default {
             icon: 'check'
           })
         }
+        this.clearSkippedForCurrentLogin()
         this.dialogOpen = false
         this.pendingAutoOpen = false
       } catch (err) {

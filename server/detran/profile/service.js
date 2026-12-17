@@ -544,7 +544,7 @@ function serializeOwnProfile(profileRow, baseUser = {}) {
     interests: profileRow && Array.isArray(profileRow.interests) ? profileRow.interests : [],
     preferredUnits: profileRow && Array.isArray(profileRow.preferredUnits) ? profileRow.preferredUnits : [],
     onboardingStatus: status,
-    shouldShowOnboarding: status === 'pending',
+    shouldShowOnboarding: status !== 'completed',
     onboardingCompletedAt: (profileRow && profileRow.onboardingCompletedAt) || null,
     onboardingSkippedAt: (profileRow && profileRow.onboardingSkippedAt) || null,
     createdAt: (profileRow && profileRow.createdAt) || null,

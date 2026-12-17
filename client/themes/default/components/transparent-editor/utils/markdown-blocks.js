@@ -322,6 +322,46 @@ export function serializeRawCodeBlock ({ fence = '```', lang = '', code = '' } =
   return `${safeFence}${cleanLang}\n${cleanCode}\n${safeFence}`
 }
 
+export function extractDrawioBase64 (rawText = '') {
+  const trimmed = String(rawText || '').trim()
+  if (!trimmed) return ''
+  if (RE_FENCE.test(trimmed)) {
+    const parsed = parseRawCodeBlock(trimmed)
+    return String((parsed && parsed.code) || '').replace(/\s+/g, '')
+  }
+  return trimmed.replace(/\s+/g, '')
+}
+
+export function decodeDrawioBase64Xml (rawText = '') {
+  const b64 = extractDrawioBase64(rawText)
+  if (!b64 || !/^[A-Za-z0-9+/=]+$/.test(b64)) return ''
+  try {
+    if (typeof Buffer !== 'undefined') {
+      return Buffer.from(b64, 'base64').toString('utf8')
+    }
+    if (typeof atob === 'function') {
+      const bin = atob(b64)
+      if (typeof TextDecoder !== 'undefined') {
+        const bytes = new Uint8Array(bin.length)
+        for (let i = 0; i < bin.length; i++) {
+          bytes[i] = bin.charCodeAt(i)
+        }
+        return new TextDecoder('utf-8').decode(bytes)
+      }
+      return decodeURIComponent(escape(bin))
+    }
+  } catch (err) {
+    return ''
+  }
+  return ''
+}
+
+export function serializeDrawioBlock (base64Payload = '') {
+  const clean = String(base64Payload || '').replace(/\s+/g, '')
+  if (!clean) return ''
+  return `\`\`\`diagram\n${clean}\n\`\`\``
+}
+
 export function parseRawTable (rawText = '') {
   const lines = String(rawText || '').replace(/\r\n?/g, '\n').split('\n').filter(l => l.trim())
   if (lines.length === 0) {

@@ -280,54 +280,55 @@
             @paste.stop='onInlineCellPaste'
           )
 
-        //- 5f. Diagrama Mermaid com prévia SVG ao vivo + editor inline colapsável
+        //- 5f. Diagrama Mermaid com prévia SVG ao vivo (edição em modal dedicado)
         .detran-live-mermaid(v-else-if='rawKind === "mermaid"')
           .detran-raw-preview(
             ref='rawPreview'
             tabindex='0'
-            @click='toggleMermaidEditor'
+            @click='onEditMermaid'
             @keydown='onNonTextBlockKeydown'
-            title='Clique para editar o diagrama Mermaid em tempo real'
+            title='Clique para abrir o modal de edição do diagrama Mermaid'
           )
             .mermaid(ref='mermaidContainer') {{ rawCodeData.code }}
-          .detran-mermaid-actions.select-none(v-if='isHovered || isFocused || isEditingMermaid')
+          .detran-mermaid-actions.select-none(v-if='isHovered || isFocused')
             button.detran-inline-chip-btn(
               type='button'
               @mousedown.prevent
-              @click.stop='toggleMermaidEditor'
+              @click.stop='onEditMermaid'
             )
-              v-icon(size='13') {{ isEditingMermaid ? "mdi-chevron-up" : "mdi-pencil-outline" }}
-              span {{ isEditingMermaid ? "Ocultar código Mermaid" : "Editar diagrama ao vivo" }}
-          .detran-live-code.mt-2(v-if='isEditingMermaid')
-            .detran-live-code__header.select-none
-              span.detran-live-code__badge
-                v-icon(size='13' color='#94a3b8') mdi-sitemap
-                span.caption.grey--text.text--lighten-1 mermaid (atualização em tempo real)
-              span.detran-live-code__hint {{ mermaidError || "SVG atualizado ao vivo" }}
-            pre.detran-live-code__pre
-              code
-                textarea.detran-live-code__textarea(
-                  ref='codeTextarea'
-                  :value='rawCodeData.code'
-                  :rows='rawCodeRows'
-                  spellcheck='false'
-                  @focus='isFocused = true'
-                  @blur='onRawSubBlur'
-                  @input='onCodeBodyInput($event.target.value)'
-                  @keydown='onCodeKeydown'
-                )
+              v-icon(size='13') mdi-pencil-outline
+              span Editar diagrama (Mermaid)
 
-        //- 5g. Draw.io SVG / Fallback estrutural
+        //- 5g. Diagrama Draw.io editável via modal interativo
+        .detran-live-diagram(v-else-if='rawKind === "diagram"')
+          .detran-raw-preview(
+            ref='rawPreview'
+            tabindex='0'
+            @click='onEditDiagram'
+            @keydown='onNonTextBlockKeydown'
+            title='Clique para editar este diagrama no Draw.io (ou Delete para excluir)'
+            v-html='renderedRawHtml'
+          )
+          .detran-mermaid-actions.select-none(v-if='isHovered || isFocused')
+            button.detran-inline-chip-btn(
+              type='button'
+              @mousedown.prevent
+              @click.stop='onEditDiagram'
+            )
+              v-icon(size='13') mdi-pencil-outline
+              span Editar diagrama (Draw.io)
+
+        //- 5h. Fallback estrutural (Markdown bruto)
         template(v-else)
           .detran-raw-preview(
             ref='rawPreview'
             tabindex='0'
-            @click='rawKind === "unknown" ? startRawEdit() : null'
+            @click='startRawEdit'
             @keydown='onNonTextBlockKeydown'
-            :title='rawKind === "unknown" ? "Clique para editar este bloco (ou Delete para excluir)" : "Diagrama (Delete para excluir)"'
+            title='Clique para editar este bloco (ou Delete para excluir)'
             v-html='renderedRawHtml'
           )
-          .detran-raw-editor.mt-2.pa-3.rounded-lg(v-if='isEditingRaw && rawKind === "unknown"')
+          .detran-raw-editor.mt-2.pa-3.rounded-lg(v-if='isEditingRaw')
             .d-flex.align-center.justify-space-between.mb-2
               span.caption.font-weight-bold.grey--text.text--darken-2 Edição em Tempo Real
               v-btn(
@@ -1234,6 +1235,18 @@ export default {
           this.$emit('transform-block', { index: this.index, type: 'paragraph' })
         }
       }
+    },
+    onEditMermaid () {
+      this.$emit('edit-mermaid', {
+        index: this.index,
+        rawText: this.block.text || ''
+      })
+    },
+    onEditDiagram () {
+      this.$emit('edit-diagram', {
+        index: this.index,
+        rawText: this.block.text || ''
+      })
     },
     toggleMermaidEditor () {
       this.isEditingMermaid = !this.isEditingMermaid

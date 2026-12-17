@@ -82,6 +82,26 @@ export const SLASH_MENU_ITEMS = [
     subtitle: 'Trecho técnico ou comando'
   },
   {
+    type: 'diagram',
+    group: 'Mídia & Estrutura',
+    shortcut: 'SVG',
+    icon: 'mdi-sitemap-outline',
+    avatarColor: '#e1f6e8',
+    iconColor: '#206e3b',
+    title: 'Diagrama (Draw.io)',
+    subtitle: 'Fluxograma e desenho visual interativo'
+  },
+  {
+    type: 'mermaid',
+    group: 'Mídia & Estrutura',
+    shortcut: 'MMD',
+    icon: 'mdi-chart-timeline-variant',
+    avatarColor: '#ecfdf5',
+    iconColor: '#15803d',
+    title: 'Diagrama Mermaid',
+    subtitle: 'Fluxograma em texto com prévia SVG ao vivo'
+  },
+  {
     type: 'image',
     group: 'Mídia & Estrutura',
     shortcut: 'IMG',
@@ -406,6 +426,15 @@ export function applySlashCommandToBlock (block = {}, type = 'paragraph') {
       ...block,
       type: 'raw',
       text: `\`\`\`texto\n${cleanText}\n\`\`\``
+    }
+  }
+
+  if (type === 'mermaid') {
+    const starter = cleanText || 'graph TD\n  A[Início] --> B[Próximo passo]'
+    return {
+      ...block,
+      type: 'raw',
+      text: `\`\`\`mermaid\n${starter}\n\`\`\``
     }
   }
 
