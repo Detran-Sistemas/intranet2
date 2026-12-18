@@ -363,6 +363,255 @@ function verifyWebhookAuthorization({ rawBody, headers = {}, configuredSecret = 
   return { ok: false, status: 401, reason: 'missing_or_invalid_credentials' }
 }
 
+/**
+ * Normalize SCP-style SSH (`git@host:org/repo.git`), `ssh://`, HTTP/HTTPS, and local repository URIs
+ * and inject HTTP Basic/PAT credentials safely without malformed `undefined` or `:@` URLs.
+ *
+ * @param {Object} [config]
+ * @returns {{ authType: 'ssh'|'basic', remoteUrl: string, redactedUrl: string }}
+ */
+function buildGitRemoteConfig(config = {}) {
+  const authType = String(config.authType || 'ssh').trim().toLowerCase() === 'basic' ? 'basic' : 'ssh'
+  const rawUrl = String(config.repoUrl || '').replace(/[\r\n\0]/g, '').trim()
+  if (!rawUrl) {
+    throw new Error('Repository URI is required for Git storage.')
+  }
+
+  const isLocalFs = /^[a-zA-Z]:[\\/]/.test(rawUrl) || rawUrl.startsWith('/') || rawUrl.startsWith('./') || rawUrl.startsWith('../') || rawUrl.startsWith('file://')
+  if (isLocalFs) {
+    return {
+      authType,
+      remoteUrl: rawUrl,
+      redactedUrl: rawUrl
+    }
+  }
+
+  const scpMatch = rawUrl.match(/^([a-zA-Z0-9._-]+)@([a-zA-Z0-9.-]+):([^/].*)$/)
+
+  if (authType === 'ssh') {
+    if (scpMatch || rawUrl.startsWith('ssh://')) {
+      return {
+        authType: 'ssh',
+        remoteUrl: rawUrl,
+        redactedUrl: rawUrl
+      }
+    }
+    if (/^https?:\/\//i.test(rawUrl)) {
+      const parsed = new URL(rawUrl)
+      const cleanPath = parsed.pathname.replace(/^\/+/, '')
+      const sshUrl = `git@${parsed.hostname}:${cleanPath}`
+      return {
+        authType: 'ssh',
+        remoteUrl: sshUrl,
+        redactedUrl: sshUrl
+      }
+    }
+    return {
+      authType: 'ssh',
+      remoteUrl: rawUrl,
+      redactedUrl: rawUrl
+    }
+  }
+
+  // HTTP / HTTPS (`basic` mode)
+  let httpCandidate = rawUrl
+  if (scpMatch) {
+    httpCandidate = `https://${scpMatch[2]}/${scpMatch[3].replace(/^\/+/, '')}`
+  } else if (/^ssh:\/\//i.test(rawUrl)) {
+    const parsedSsh = new URL(rawUrl)
+    httpCandidate = `https://${parsedSsh.hostname}${parsedSsh.port ? `:${parsedSsh.port}` : ''}${parsedSsh.pathname}`
+  } else if (!/^https?:\/\//i.test(rawUrl)) {
+    httpCandidate = `https://${rawUrl.replace(/^\/+/, '')}`
+  }
+
+  const urlObj = new URL(httpCandidate)
+  const username = config.basicUsername !== undefined && config.basicUsername !== null ? String(config.basicUsername).trim() : ''
+  const password = config.basicPassword !== undefined && config.basicPassword !== null ? String(config.basicPassword).trim() : ''
+
+  // Reset any embedded stale userinfo cleanly before applying configured credentials
+  urlObj.username = ''
+  urlObj.password = ''
+
+  if (username && password) {
+    urlObj.username = username
+    urlObj.password = password
+  } else if (!username && password) {
+    // GitHub / Azure PAT works smoothly with `x-access-token:<PAT>` when username is blank
+    urlObj.username = 'x-access-token'
+    urlObj.password = password
+  } else if (username) {
+    urlObj.username = username
+  }
+
+  const finalUrl = urlObj.toString()
+  const redacted = new URL(httpCandidate)
+  if (username && password) {
+    redacted.username = username
+    redacted.password = '***'
+  } else if (!username && password) {
+    redacted.username = 'x-access-token'
+    redacted.password = '***'
+  } else if (username) {
+    redacted.username = username
+  }
+
+  return {
+    authType: 'basic',
+    remoteUrl: finalUrl,
+    redactedUrl: redacted.toString()
+  }
+}
+
+/**
+ * Compute deterministic 3-way bidirectional sync actions between Intranet DB, Git working files,
+ * persisted checkpoint inventory, and Git commit delta (`checkpoint.lastSyncedCommit -> origin`).
+ *
+ * @param {Object} [opts]
+ * @returns {{
+ *   importFromGit: string[],
+ *   deleteInDb: string[],
+ *   exportToGit: string[],
+ *   deleteInGit: string[],
+ *   conflicts: Array<{ relPath: string, winner: string, reason: string }>
+ * }}
+ */
+function computeThreeWayActions({
+  inventoryPages = {},
+  dbPages = new Map(),
+  gitFiles = new Map(),
+  gitDelta = [],
+  mirroredAt = null,
+  canPull = true,
+  canPush = true
+} = {}) {
+  const safeInventory = inventoryPages && typeof inventoryPages === 'object' ? inventoryPages : {}
+  const safeDb = dbPages instanceof Map ? dbPages : new Map(Object.entries(dbPages || {}))
+  const safeGit = gitFiles instanceof Map ? gitFiles : new Map(Object.entries(gitFiles || {}))
+
+  const deletedInGitSet = new Set()
+  const changedInGitSet = new Set()
+  for (const ch of (Array.isArray(gitDelta) ? gitDelta : [])) {
+    if (!ch) continue
+    if (ch.kind === 'deleted' && ch.relPath) {
+      deletedInGitSet.add(ch.relPath)
+    } else {
+      if (ch.kind === 'renamed' && ch.oldPath && ch.oldPath !== ch.relPath) {
+        deletedInGitSet.add(ch.oldPath)
+      }
+      if (ch.relPath) {
+        changedInGitSet.add(ch.relPath)
+      }
+    }
+  }
+
+  const allPaths = new Set([
+    ...safeDb.keys(),
+    ...safeGit.keys(),
+    ...Object.keys(safeInventory),
+    ...deletedInGitSet
+  ])
+
+  const importFromGit = []
+  const deleteInDb = []
+  const exportToGit = []
+  const deleteInGit = []
+  const conflicts = []
+  const mirroredMs = mirroredAt ? Date.parse(mirroredAt) : NaN
+
+  for (const relPath of allPaths) {
+    const inDb = safeDb.has(relPath)
+    const inGit = safeGit.has(relPath)
+    const inInv = Object.prototype.hasOwnProperty.call(safeInventory, relPath)
+    const invDigest = inInv ? safeInventory[relPath] : null
+    const dbEntry = inDb ? safeDb.get(relPath) : null
+    const gitEntry = inGit ? safeGit.get(relPath) : null
+
+    if (inDb && inGit) {
+      if (dbEntry.digest === gitEntry.digest) {
+        continue
+      }
+      if (inInv) {
+        const dbUnchanged = dbEntry.digest === invDigest
+        const gitUnchanged = gitEntry.digest === invDigest
+        if (dbUnchanged && !gitUnchanged) {
+          if (canPull) importFromGit.push(relPath)
+          continue
+        }
+        if (gitUnchanged && !dbUnchanged) {
+          if (canPush) exportToGit.push(relPath)
+          continue
+        }
+      }
+
+      const res = resolveConflictWinner({
+        localUpdatedAt: dbEntry.updatedAt,
+        remoteCommitAt: gitEntry.commitAt,
+        localDigest: dbEntry.digest,
+        remoteDigest: gitEntry.digest
+      })
+      conflicts.push({ relPath, winner: res.winner, reason: res.reason })
+      if (res.winner === 'local') {
+        if (canPush) exportToGit.push(relPath)
+      } else if (res.winner === 'remote') {
+        if (canPull) importFromGit.push(relPath)
+      }
+      continue
+    }
+
+    if (inDb && !inGit) {
+      if (deletedInGitSet.has(relPath)) {
+        // File explicitly deleted in Git since checkpoint
+        if (inInv && dbEntry.digest !== invDigest) {
+          const res = resolveConflictWinner({
+            localUpdatedAt: dbEntry.updatedAt,
+            remoteCommitAt: mirroredAt,
+            localDigest: dbEntry.digest,
+            remoteDigest: '__DELETED__'
+          })
+          conflicts.push({ relPath, winner: res.winner, reason: `git_delete_vs_db_edit:${res.reason}` })
+          if (res.winner === 'local' && canPush) {
+            exportToGit.push(relPath)
+          } else if (canPull) {
+            deleteInDb.push(relPath)
+          }
+        } else if (canPull) {
+          deleteInDb.push(relPath)
+        }
+      } else if (canPush) {
+        // Created in DB offline (not deleted in Git)
+        exportToGit.push(relPath)
+      }
+      continue
+    }
+
+    if (!inDb && inGit) {
+      if (inInv) {
+        // Existed at checkpoint, deleted from DB while offline -> propagate delete to Git unless Git edited more recently
+        const gitCommitMs = gitEntry.commitAt ? Date.parse(gitEntry.commitAt) : NaN
+        const gitModifiedAfterCheckpoint = changedInGitSet.has(relPath) ||
+          (Number.isFinite(gitCommitMs) && Number.isFinite(mirroredMs) && gitCommitMs > mirroredMs)
+        if (gitModifiedAfterCheckpoint) {
+          conflicts.push({ relPath, winner: 'remote', reason: 'db_delete_vs_git_edit' })
+          if (canPull) importFromGit.push(relPath)
+        } else if (canPush) {
+          deleteInGit.push(relPath)
+        }
+      } else if (canPull) {
+        // New file added in Git
+        importFromGit.push(relPath)
+      }
+    }
+  }
+
+  return {
+    importFromGit,
+    deleteInDb,
+    exportToGit,
+    deleteInGit,
+    conflicts
+  }
+}
+
 module.exports = {
   ROOT_BOILERPLATE_FILES,
   normalizeRelPath,
@@ -375,5 +624,7 @@ module.exports = {
   parseGitNameStatusZ,
   buildContentDigest,
   resolveConflictWinner,
-  verifyWebhookAuthorization
+  verifyWebhookAuthorization,
+  buildGitRemoteConfig,
+  computeThreeWayActions
 }

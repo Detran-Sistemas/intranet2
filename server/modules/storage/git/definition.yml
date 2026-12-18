@@ -99,6 +99,15 @@ props:
     default: ''
     hint: Optional - Absolute path to the Git binary, when not available in PATH. Leave empty to use the default PATH location (recommended).
     order: 50
+  initialSyncStrategy:
+    type: String
+    default: 'mirror_db'
+    title: Initial Sync Strategy (First Connect / Reset)
+    hint: Select 'mirror_db' (Recommended) when connecting an outdated Git repo to mirror current Intranet pages 1:1 (cleaning obsolete files in Git), or 'three_way' to merge both sides.
+    enum:
+      - 'mirror_db'
+      - 'three_way'
+    order: 55
   autoPush:
     type: Boolean
     title: Auto-Push on Frontend Save
@@ -113,6 +122,9 @@ props:
     hint: Secret used to authenticate POST /api/detran/storage/git/webhook (X-Hub-Signature-256 or X-Webhook-Token) for immediate Git -> Intranet sync.
     order: 70
 actions:
+  - handler: mirrorDbToGit
+    label: Mirror Intranet to Git (1:1 Exact Sync)
+    hint: Makes the Git repository an exact 1:1 copy of all current Intranet pages and assets (updates modified/new files and removes obsolete files from Git that no longer exist in the Intranet).
   - handler: syncUntracked
     label: Add Untracked Changes
     hint: Output all content from the DB to the local Git repository to ensure all untracked content is saved. If you enabled Git after content was created or you temporarily disabled Git, you'll want to execute this action to add the missing untracked changes.

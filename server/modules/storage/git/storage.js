@@ -10,6 +10,7 @@ const os = require('os')
 const pageHelper = require('../../../helpers/page')
 const assetHelper = require('../../../helpers/asset')
 const commonDisk = require('../disk/common')
+const DetranGitSyncState = require('../../../models/detranGitSyncState')
 const { logSecurityAuditEvent } = require('../../../helpers/security-audit-logger')
 const {
   normalizeRelPath,
@@ -18,7 +19,9 @@ const {
   parseGitNameStatusZ,
   buildContentDigest,
   resolveConflictWinner,
-  parseTagsList
+  parseTagsList,
+  buildGitRemoteConfig,
+  computeThreeWayActions
 } = require('../../../detran/storage/git-sync-helpers')
 
 /* global WIKI */
@@ -78,6 +81,328 @@ module.exports = {
     if (typeof this._pushTimer.unref === 'function') {
       this._pushTimer.unref()
     }
+  },
+
+  getCheckpointKey() {
+    const branch = String((this.config && this.config.branch) || 'main').trim()
+    return `git:${branch}`
+  },
+
+  async loadCheckpoint() {
+    try {
+      if (!DetranGitSyncState || typeof DetranGitSyncState.query !== 'function' || !DetranGitSyncState.knex()) {
+        return null
+      }
+      const row = await DetranGitSyncState.query().where('key', this.getCheckpointKey()).first()
+      if (!row) return null
+      let inventory = { pages: {}, assets: [] }
+      if (row.inventoryJson) {
+        try {
+          const parsed = JSON.parse(row.inventoryJson)
+          if (parsed && typeof parsed === 'object') {
+            inventory = {
+              pages: parsed.pages && typeof parsed.pages === 'object' ? parsed.pages : {},
+              assets: Array.isArray(parsed.assets) ? parsed.assets : []
+            }
+          }
+        } catch {}
+      }
+      return {
+        ...row,
+        inventory
+      }
+    } catch {
+      return null
+    }
+  },
+
+  async collectDbPagesSnapshot() {
+    const dbPages = await WIKI.models.pages.query()
+      .where({ isPrivate: false })
+      .withGraphJoined('tags')
+      .modifyGraph('tags', builder => builder.select('tag', 'title'))
+
+    const dbMap = new Map()
+    const inventoryPages = {}
+    for (const p of (Array.isArray(dbPages) ? dbPages : [])) {
+      if (!p) continue
+      const rel = this.resolvePageFileName(p)
+      const digest = buildContentDigest({
+        title: p.title,
+        description: p.description,
+        content: p.content,
+        tags: (p.tags || []).map(t => t.tag),
+        isPublished: p.isPublished
+      })
+      dbMap.set(rel, {
+        relPath: rel,
+        digest,
+        updatedAt: p.updatedAt,
+        page: p
+      })
+      inventoryPages[rel] = digest
+    }
+    return { dbMap, inventoryPages }
+  },
+
+  async persistCheckpoint({ commitHash = null, mirroredAt = null, inventoryPages = null } = {}) {
+    try {
+      if (!DetranGitSyncState || typeof DetranGitSyncState.query !== 'function' || !DetranGitSyncState.knex()) {
+        return null
+      }
+      const branch = String((this.config && this.config.branch) || 'main').trim()
+      const key = this.getCheckpointKey()
+      const resolvedCommit = commitHash || (await this.getHeadCommitHash())
+      let pagesObj = inventoryPages
+      if (!pagesObj && typeof WIKI !== 'undefined' && WIKI.models && WIKI.models.pages) {
+        const snap = await this.collectDbPagesSnapshot()
+        pagesObj = snap.inventoryPages
+      }
+      const existing = await DetranGitSyncState.query().where('key', key).first()
+      const inventoryJson = JSON.stringify({
+        pages: pagesObj || (existing && existing.inventoryJson ? (JSON.parse(existing.inventoryJson).pages || {}) : {}),
+        assets: []
+      })
+      const payload = {
+        branch,
+        lastSyncedCommit: resolvedCommit || (existing && existing.lastSyncedCommit) || null,
+        mirroredAt: mirroredAt || (existing && existing.mirroredAt) || new Date().toISOString(),
+        inventoryJson
+      }
+      if (existing) {
+        return DetranGitSyncState.query().patchAndFetchById(existing.id, payload)
+      }
+      return DetranGitSyncState.query().insertAndFetch({
+        key,
+        ...payload
+      })
+    } catch (err) {
+      if (typeof WIKI !== 'undefined' && WIKI.logger) {
+        WIKI.logger.warn(`(STORAGE/GIT) Could not persist sync checkpoint: ${err.message}`)
+      }
+      return null
+    }
+  },
+
+  async isAncestorCommit(ancestorSha, headSha) {
+    if (!ancestorSha || !headSha || !this.git) return false
+    try {
+      await this.git.raw(['merge-base', '--is-ancestor', ancestorSha, headSha])
+      return true
+    } catch {
+      return false
+    }
+  },
+
+  async getLocalRepoFileDatesAndDigests() {
+    const repoFiles = []
+    await pipeline(
+      klaw(this.repoPath, {
+        filter: f => !_.includes(f, `${path.sep}.git`) && !_.endsWith(f, '.git')
+      }),
+      new Transform({
+        objectMode: true,
+        transform: (file, enc, cb) => {
+          const relPath = normalizeRelPath(file.path.substr(this.repoPath.length + 1))
+          if (!file.stats.isDirectory() && file.stats.size > 0 && !shouldIgnoreRepoFile(relPath)) {
+            repoFiles.push({ relPath, fullPath: file.path })
+          }
+          cb()
+        }
+      })
+    )
+
+    const gitFiles = new Map()
+    const nonPageFiles = []
+    for (const item of repoFiles) {
+      const contentType = pageHelper.getContentType(item.relPath)
+      if (!contentType) {
+        nonPageFiles.push(item)
+        continue
+      }
+      try {
+        const raw = await fs.readFile(item.fullPath, 'utf8')
+        const pageData = WIKI.models.pages.parseMetadata(raw, contentType)
+        const contentPath = pageHelper.getPagePath(item.relPath)
+        const commitAt = await this.getRemoteFileCommitTimestamp(item.relPath)
+        const parsedTags = parseTagsList(pageData.tags)
+        const digest = buildContentDigest({
+          title: pageData.title || '',
+          description: pageData.description || '',
+          content: pageData.content || '',
+          tags: parsedTags || [],
+          isPublished: pageData.published !== undefined ? pageData.published : true
+        })
+        gitFiles.set(item.relPath, {
+          relPath: item.relPath,
+          fullPath: item.fullPath,
+          raw,
+          contentType,
+          contentPath,
+          pageData,
+          digest,
+          commitAt
+        })
+      } catch (err) {
+        if (typeof WIKI !== 'undefined' && WIKI.logger) {
+          WIKI.logger.warn(`(STORAGE/GIT) Failed scanning ${item.relPath}: ${err.message}`)
+        }
+      }
+    }
+    return { gitFiles, nonPageFiles }
+  },
+
+  async commitAndPushReconciled(commitMsg) {
+    if (await this.hasPendingChanges()) {
+      const author = this.resolveAuthor(this.config.defaultName, this.config.defaultEmail)
+      await this.git.raw(['add', '-A'])
+      if (await this.hasPendingChanges()) {
+        await this.git.commit(commitMsg, undefined, {
+          '--author': author.formatted
+        })
+        if (_.includes(['sync', 'push'], this.mode)) {
+          await this.pushToOrigin()
+        }
+      }
+    }
+  },
+
+  async _executeMirrorDbToGitInternal({ source = 'manual' } = {}) {
+    if (!this.git) {
+      throw new Error('Git storage is not initialized.')
+    }
+    if (!_.includes(['sync', 'push'], this.mode)) {
+      throw new Error('Mirror Intranet -> Git requires mode sync or push.')
+    }
+    if (typeof WIKI === 'undefined' || !WIKI.models || !WIKI.models.pages) {
+      return { exported: 0, removedObsolete: 0, assetsExported: 0 }
+    }
+
+    WIKI.logger.info(`(STORAGE/GIT) Executing exact 1:1 mirror Intranet -> Git (${source})...`)
+
+    // Fetch latest remote refs and cleanly rebase/align working branch so push never conflicts
+    const rootUser = await WIKI.models.users.getRootUser()
+    await this.pullWithSafeRebase(rootUser).catch(() => {})
+
+    const { dbMap, inventoryPages } = await this.collectDbPagesSnapshot()
+    const validDbPaths = new Set(dbMap.keys())
+
+    // Collect DB assets if available
+    const assetPayloads = new Map()
+    if (WIKI.models.assetFolders && typeof WIKI.models.assetFolders.getAllPaths === 'function' && WIKI.models.knex) {
+      try {
+        const assetFolders = await WIKI.models.assetFolders.getAllPaths()
+        await pipeline(
+          WIKI.models.knex.column('filename', 'folderId', 'data').select().from('assets').join('assetData', 'assets.id', '=', 'assetData.id').stream(),
+          new Transform({
+            objectMode: true,
+            transform: (asset, enc, cb) => {
+              const rawName = (asset.folderId && asset.folderId > 0) ?
+                `${_.get(assetFolders, asset.folderId)}/${asset.filename}` :
+                asset.filename
+              const cleanRel = normalizeRelPath(rawName)
+              if (cleanRel && !shouldIgnoreRepoFile(cleanRel)) {
+                assetPayloads.set(cleanRel, asset.data)
+                validDbPaths.add(cleanRel)
+              }
+              cb()
+            }
+          })
+        )
+      } catch (assetErr) {
+        WIKI.logger.warn(`(STORAGE/GIT) Asset mirror step skipped: ${assetErr.message}`)
+      }
+    }
+
+    // Remove obsolete content/asset files in Git that no longer exist in DB
+    const { gitFiles, nonPageFiles } = await this.getLocalRepoFileDatesAndDigests()
+    const obsoletePaths = [
+      ...Array.from(gitFiles.keys()),
+      ...nonPageFiles.map(f => f.relPath)
+    ].filter(rel => !validDbPaths.has(rel))
+
+    let removedObsolete = 0
+    for (const staleRel of obsoletePaths) {
+      const staleFull = path.join(this.repoPath, staleRel)
+      if (await this.isTrackedInGit(staleRel)) {
+        await this.git.rm(['--ignore-unmatch', '-f', '--', staleRel])
+        removedObsolete++
+      } else if (await fs.pathExists(staleFull)) {
+        const quarantinePath = path.join(this.repoPath, '.git', 'detran-obsolete-backup', staleRel)
+        await fs.ensureDir(path.dirname(quarantinePath))
+        await fs.move(staleFull, quarantinePath, { overwrite: true })
+        removedObsolete++
+      }
+    }
+
+    // Write/update all live DB pages into repo
+    let exportedCount = 0
+    for (const [relPath, entry] of dbMap.entries()) {
+      const diskEntry = gitFiles.get(relPath)
+      const needsWrite = !diskEntry ||
+        diskEntry.digest !== entry.digest ||
+        (entry.page.contentType === 'markdown' && !String(diskEntry.raw || '').trimStart().startsWith('---'))
+      if (needsWrite) {
+        const targetPath = path.join(this.repoPath, relPath)
+        const serialized = typeof entry.page.injectMetadata === 'function' ?
+          entry.page.injectMetadata() :
+          pageHelper.injectPageMetadata(entry.page)
+        await fs.outputFile(targetPath, serialized, 'utf8')
+        await this.git.add(['--', relPath])
+        exportedCount++
+      }
+    }
+
+    // Write DB assets into repo
+    let assetsExported = 0
+    for (const [assetRel, dataBuf] of assetPayloads.entries()) {
+      const targetPath = path.join(this.repoPath, assetRel)
+      await fs.outputFile(targetPath, dataBuf)
+      await this.git.add(['--', assetRel])
+      assetsExported++
+    }
+
+    await this.commitAndPushReconciled('docs: mirror intranet baseline to Git (1:1 sync)')
+    const headCommit = await this.getHeadCommitHash()
+    const nowIso = new Date().toISOString()
+    await this.persistCheckpoint({
+      commitHash: headCommit,
+      mirroredAt: nowIso,
+      inventoryPages
+    })
+
+    if (WIKI.models.storage && typeof WIKI.models.storage.query === 'function') {
+      await WIKI.models.storage.query().patch({
+        state: {
+          status: 'operational',
+          message: '',
+          lastAttempt: nowIso
+        }
+      }).where('key', 'git').catch(() => {})
+    }
+
+    logSecurityAuditEvent({
+      event: 'GIT_MIRROR_BASELINE_COMPLETED',
+      user: rootUser,
+      target: 'storage:git',
+      outcome: 'success',
+      details: {
+        source,
+        exportedPages: exportedCount,
+        removedObsolete,
+        assetsExported,
+        commitHash: headCommit
+      }
+    })
+
+    WIKI.logger.info(`(STORAGE/GIT) 1:1 Mirror completed (exported: ${exportedCount}, removedObsolete: ${removedObsolete}, assets: ${assetsExported}).`)
+    return { exported: exportedCount, removedObsolete, assetsExported, commitHash: headCommit }
+  },
+
+  async mirrorDbToGit() {
+    return this.enqueueOp('mirrorDbToGit', async () => {
+      return this._executeMirrorDbToGitInternal({ source: 'manual_action' })
+    })
   },
 
   resolvePageFileName(page) {
@@ -155,7 +480,12 @@ module.exports = {
     if (!(await this.hasPendingChanges(cleanRel))) {
       return false
     }
-    await this.git.add(['--', cleanRel])
+    const fullPath = path.join(this.repoPath, cleanRel)
+    if (await fs.pathExists(fullPath)) {
+      await this.git.add(['--', cleanRel])
+    } else if (await this.isTrackedInGit(cleanRel)) {
+      await this.git.rm(['--ignore-unmatch', '--', cleanRel])
+    }
     if (!(await this.hasPendingChanges(cleanRel))) {
       return false
     }
@@ -217,38 +547,36 @@ module.exports = {
         }
       }
 
+      const remoteCfg = buildGitRemoteConfig(this.config)
+      const activeBranch = String(this.config.branch || 'master').trim()
+      this.config.branch = activeBranch
+
       WIKI.logger.info('(STORAGE/GIT) Setting SSL Verification config...')
       await this.git.raw(['config', '--local', '--bool', 'http.sslVerify', _.toString(this.config.verifySSL)])
-      switch (this.config.authType) {
-        case 'ssh':
-          WIKI.logger.info('(STORAGE/GIT) Setting SSH Command config...')
-          if (this.config.sshPrivateKeyMode === 'contents') {
-            try {
-              this.config.sshPrivateKeyPath = path.resolve(WIKI.ROOTPATH, WIKI.config.dataPath, 'secure/git-ssh.pem')
-              await fs.outputFile(this.config.sshPrivateKeyPath, this.config.sshPrivateKeyContent + os.EOL, {
-                encoding: 'utf8',
-                mode: 0o600
-              })
-            } catch (err) {
-              WIKI.logger.error(err)
-              throw err
-            }
+      if (remoteCfg.authType === 'ssh') {
+        WIKI.logger.info('(STORAGE/GIT) Setting SSH Command config...')
+        if (this.config.sshPrivateKeyMode === 'contents') {
+          try {
+            this.config.sshPrivateKeyPath = path.resolve(WIKI.ROOTPATH, WIKI.config.dataPath, 'secure/git-ssh.pem')
+            await fs.outputFile(this.config.sshPrivateKeyPath, String(this.config.sshPrivateKeyContent || '') + os.EOL, {
+              encoding: 'utf8',
+              mode: 0o600
+            })
+          } catch (err) {
+            WIKI.logger.error(err)
+            throw err
           }
-          await this.git.addConfig('core.sshCommand', `ssh -i "${this.config.sshPrivateKeyPath}" -o StrictHostKeyChecking=no`)
-          WIKI.logger.info('(STORAGE/GIT) Adding origin remote via SSH...')
-          await this.git.addRemote('origin', this.config.repoUrl)
-          break
-        default: {
-          WIKI.logger.info('(STORAGE/GIT) Adding origin remote via HTTP/S...')
-          let originUrl = ''
-          if (_.startsWith(this.config.repoUrl, 'http')) {
-            originUrl = this.config.repoUrl.replace('://', `://${encodeURIComponent(this.config.basicUsername)}:${encodeURIComponent(this.config.basicPassword)}@`)
-          } else {
-            originUrl = `https://${encodeURIComponent(this.config.basicUsername)}:${encodeURIComponent(this.config.basicPassword)}@` + this.config.repoUrl
-          }
-          await this.git.addRemote('origin', originUrl)
-          break
         }
+        const keyPath = String(this.config.sshPrivateKeyPath || '').trim().replace(/\\/g, '/')
+        const sshCmd = keyPath ?
+          `ssh -i "${keyPath}" -o StrictHostKeyChecking=no` :
+          'ssh -o StrictHostKeyChecking=no'
+        await this.git.addConfig('core.sshCommand', sshCmd)
+        WIKI.logger.info(`(STORAGE/GIT) Adding origin remote via SSH (${remoteCfg.redactedUrl})...`)
+        await this.git.addRemote('origin', remoteCfg.remoteUrl)
+      } else {
+        WIKI.logger.info(`(STORAGE/GIT) Adding origin remote via HTTP/S (${remoteCfg.redactedUrl})...`)
+        await this.git.addRemote('origin', remoteCfg.remoteUrl)
       }
 
       WIKI.logger.info('(STORAGE/GIT) Fetch updates from remote...')
@@ -261,159 +589,171 @@ module.exports = {
       WIKI.logger.info(`(STORAGE/GIT) Checking out branch ${this.config.branch}...`)
       await this.git.checkout(this.config.branch)
 
-      await this._performSyncInternal({ skipImport: false, source: 'init' })
-      await this.reconcileBootState()
+      const checkpoint = await this.loadCheckpoint()
+      const initialStrategy = String((this.config && this.config.initialSyncStrategy) || 'mirror_db').trim().toLowerCase()
+      if ((!checkpoint || !checkpoint.mirroredAt) && initialStrategy === 'mirror_db' && _.includes(['sync', 'push'], this.mode)) {
+        await this._executeMirrorDbToGitInternal({ source: 'init_baseline' })
+      } else if (!this.config || this.config.reconcileOnBoot !== false) {
+        await this.reconcileBootState()
+      } else {
+        await this._performSyncInternal({ skipImport: false, source: 'init' })
+      }
 
       WIKI.logger.info('(STORAGE/GIT) Initialization completed.')
     })
   },
 
   /**
-   * Reconcile DB pages and Git repo state deterministically on startup/container restart.
+   * Reconcile DB pages and Git repo state deterministically on startup/container restart using 3-way checkpoint.
    */
   async reconcileBootState() {
     if (!this.git || (this.config && this.config.reconcileOnBoot === false)) {
-      return { imported: 0, exported: 0 }
+      return { imported: 0, exported: 0, deletedInDb: 0, deletedInGit: 0 }
     }
     if (typeof WIKI === 'undefined' || !WIKI.models || !WIKI.models.pages || !WIKI.models.users) {
-      return { imported: 0, exported: 0 }
+      return { imported: 0, exported: 0, deletedInDb: 0, deletedInGit: 0 }
     }
 
     const rootUser = await WIKI.models.users.getRootUser()
     const canPull = _.includes(['sync', 'pull'], this.mode)
     const canPush = _.includes(['sync', 'push'], this.mode)
-    let importedCount = 0
-    let exportedCount = 0
 
-    // 1. Index DB non-private pages by target Git relPath
-    const dbPages = await WIKI.models.pages.query()
-      .where({ isPrivate: false })
-      .withGraphJoined('tags')
-      .modifyGraph('tags', builder => builder.select('tag', 'title'))
-
-    const dbPagesByRel = new Map()
-    for (const p of dbPages) {
-      const rel = this.resolvePageFileName(p)
-      dbPagesByRel.set(rel, p)
+    const checkpoint = await this.loadCheckpoint()
+    if (canPull) {
+      await this.pullWithSafeRebase(rootUser)
     }
 
-    // 2. Scan Git repository files on disk
-    const repoFiles = []
-    await pipeline(
-      klaw(this.repoPath, {
-        filter: f => !_.includes(f, `${path.sep}.git`) && !_.endsWith(f, '.git')
-      }),
-      new Transform({
-        objectMode: true,
-        transform: (file, enc, cb) => {
-          const relPath = normalizeRelPath(file.path.substr(this.repoPath.length + 1))
-          if (!file.stats.isDirectory() && file.stats.size > 0 && !shouldIgnoreRepoFile(relPath)) {
-            repoFiles.push({ relPath, fullPath: file.path })
-          }
-          cb()
+    const { dbMap } = await this.collectDbPagesSnapshot()
+    const { gitFiles } = await this.getLocalRepoFileDatesAndDigests()
+    const currentHead = await this.getHeadCommitHash()
+
+    let gitDelta = []
+    if (checkpoint && checkpoint.lastSyncedCommit && currentHead && checkpoint.lastSyncedCommit !== currentHead) {
+      const validAncestor = await this.isAncestorCommit(checkpoint.lastSyncedCommit, currentHead)
+      if (validAncestor) {
+        const rawDiff = await this.git.raw(['diff', '--name-status', '-M', '-z', checkpoint.lastSyncedCommit, currentHead]).catch(() => '')
+        gitDelta = parseGitNameStatusZ(rawDiff).filter(ch => !shouldIgnoreRepoFile(ch.relPath))
+      }
+    }
+
+    const plan = computeThreeWayActions({
+      inventoryPages: checkpoint && checkpoint.inventory ? checkpoint.inventory.pages : {},
+      dbPages: dbMap,
+      gitFiles,
+      gitDelta,
+      mirroredAt: checkpoint ? checkpoint.mirroredAt : null,
+      canPull,
+      canPush
+    })
+
+    for (const conflict of plan.conflicts) {
+      WIKI.logger.warn(`(STORAGE/GIT) 3-way boot conflict on ${conflict.relPath} resolved (${conflict.winner}: ${conflict.reason})`)
+      logSecurityAuditEvent({
+        event: 'GIT_SYNC_CONFLICT_RESOLVED',
+        user: rootUser,
+        target: `git:${conflict.relPath}`,
+        outcome: 'success',
+        details: {
+          file: conflict.relPath,
+          winner: conflict.winner,
+          reason: conflict.reason
         }
       })
-    )
+    }
 
-    const seenRepoRelPaths = new Set()
-    for (const item of repoFiles) {
-      seenRepoRelPaths.add(item.relPath)
-      const contentType = pageHelper.getContentType(item.relPath)
-      if (!contentType) continue
+    let importedCount = 0
+    let exportedCount = 0
+    let deletedInDbCount = 0
+    let deletedInGitCount = 0
 
+    for (const relPath of plan.deleteInDb) {
       try {
-        const raw = await fs.readFile(item.fullPath, 'utf8')
-        const pageData = WIKI.models.pages.parseMetadata(raw, contentType)
-        const matchedDb = dbPagesByRel.get(item.relPath)
-
-        if (!matchedDb) {
-          if (canPull) {
-            await commonDisk.processPage({
-              user: rootUser,
-              relPath: item.relPath,
-              fullPath: this.repoPath,
-              contentType,
-              moduleName: 'GIT'
-            })
-            importedCount++
-          }
-          continue
+        const dbEntry = dbMap.get(relPath)
+        const target = dbEntry ? dbEntry.page : null
+        const contentPath = target ? { path: target.path, locale: target.localeCode } : pageHelper.getPagePath(relPath)
+        await WIKI.models.pages.deletePage({
+          user: rootUser,
+          path: contentPath.path,
+          locale: contentPath.locale,
+          skipStorage: true
+        })
+        deletedInDbCount++
+      } catch (err) {
+        if (!err || err.name !== 'PageNotFound') {
+          WIKI.logger.warn(`(STORAGE/GIT) Boot DB delete failed for ${relPath}: ${err.message}`)
         }
+      }
+    }
 
-        const localDigest = buildContentDigest({
-          title: matchedDb.title,
-          description: matchedDb.description,
-          content: matchedDb.content,
-          tags: (matchedDb.tags || []).map(t => t.tag),
-          isPublished: matchedDb.isPublished
+    for (const relPath of plan.importFromGit) {
+      const gitEntry = gitFiles.get(relPath)
+      if (!gitEntry) continue
+      try {
+        await commonDisk.processPage({
+          user: rootUser,
+          relPath,
+          fullPath: this.repoPath,
+          contentType: gitEntry.contentType,
+          moduleName: 'GIT'
         })
-        const remoteTags = parseTagsList(pageData.tags)
-        const remoteDigest = buildContentDigest({
-          title: pageData.title || matchedDb.title,
-          description: pageData.description !== undefined ? pageData.description : matchedDb.description,
-          content: pageData.content,
-          tags: remoteTags !== null ? remoteTags : (matchedDb.tags || []).map(t => t.tag),
-          isPublished: pageData.published !== undefined ? pageData.published : matchedDb.isPublished
-        })
+        importedCount++
+      } catch (err) {
+        WIKI.logger.warn(`(STORAGE/GIT) Boot import skipped ${relPath}: ${err.message}`)
+      }
+    }
 
-        if (localDigest === remoteDigest) {
-          continue
-        }
-
-        const remoteCommitAt = await this.getRemoteFileCommitTimestamp(item.relPath)
-        const resolution = resolveConflictWinner({
-          localUpdatedAt: matchedDb.updatedAt,
-          remoteCommitAt,
-          localDigest,
-          remoteDigest
-        })
-
-        if (resolution.winner === 'remote' && canPull) {
-          await commonDisk.processPage({
-            user: rootUser,
-            relPath: item.relPath,
-            fullPath: this.repoPath,
-            contentType,
-            moduleName: 'GIT'
-          })
-          importedCount++
-        } else if (resolution.winner === 'local' && canPush) {
-          await fs.outputFile(item.fullPath, pageHelper.injectPageMetadata(matchedDb), 'utf8')
-          await this.git.add(['--', item.relPath])
-          exportedCount++
+    for (const relPath of plan.deleteInGit) {
+      try {
+        const fullPath = path.join(this.repoPath, relPath)
+        if (await this.isTrackedInGit(relPath)) {
+          await this.git.rm(['--ignore-unmatch', '-f', '--', relPath])
+          deletedInGitCount++
+        } else if (await fs.pathExists(fullPath)) {
+          const quarantinePath = path.join(this.repoPath, '.git', 'detran-obsolete-backup', relPath)
+          await fs.ensureDir(path.dirname(quarantinePath))
+          await fs.move(fullPath, quarantinePath, { overwrite: true })
+          deletedInGitCount++
         }
       } catch (err) {
-        WIKI.logger.warn(`(STORAGE/GIT) Boot reconciliation skipped ${item.relPath}: ${err.message}`)
+        WIKI.logger.warn(`(STORAGE/GIT) Boot Git delete failed for ${relPath}: ${err.message}`)
       }
     }
 
-    // 3. Export DB pages missing from Git working tree
+    for (const relPath of plan.exportToGit) {
+      const dbEntry = dbMap.get(relPath)
+      if (!dbEntry) continue
+      try {
+        const targetPath = path.join(this.repoPath, relPath)
+        const serialized = typeof dbEntry.page.injectMetadata === 'function' ?
+          dbEntry.page.injectMetadata() :
+          pageHelper.injectPageMetadata(dbEntry.page)
+        await fs.outputFile(targetPath, serialized, 'utf8')
+        await this.git.add(['--', relPath])
+        exportedCount++
+      } catch (err) {
+        WIKI.logger.warn(`(STORAGE/GIT) Boot export skipped ${relPath}: ${err.message}`)
+      }
+    }
+
     if (canPush) {
-      for (const [relPath, dbPage] of dbPagesByRel.entries()) {
-        if (seenRepoRelPaths.has(relPath)) continue
-        try {
-          const targetPath = path.join(this.repoPath, relPath)
-          await fs.outputFile(targetPath, pageHelper.injectPageMetadata(dbPage), 'utf8')
-          await this.git.add(['--', relPath])
-          exportedCount++
-        } catch (err) {
-          WIKI.logger.warn(`(STORAGE/GIT) Boot export skipped ${relPath}: ${err.message}`)
-        }
-      }
-
-      if (await this.hasPendingChanges()) {
-        const author = this.resolveAuthor(this.config.defaultName, this.config.defaultEmail)
-        await this.git.commit('docs: boot reconciliation between intranet DB and Git', undefined, {
-          '--author': author.formatted
-        })
-        await this.pushToOrigin()
-      }
+      await this.commitAndPushReconciled('docs: 3-way boot reconciliation between intranet DB and Git')
     }
 
-    if (importedCount > 0 || exportedCount > 0) {
-      WIKI.logger.info(`(STORAGE/GIT) Boot reconciliation completed (imported: ${importedCount}, exported: ${exportedCount}).`)
+    const updatedSnapshot = await this.collectDbPagesSnapshot()
+    await this.persistCheckpoint({
+      commitHash: await this.getHeadCommitHash(),
+      inventoryPages: updatedSnapshot.inventoryPages
+    })
+
+    if (importedCount > 0 || exportedCount > 0 || deletedInDbCount > 0 || deletedInGitCount > 0) {
+      WIKI.logger.info(`(STORAGE/GIT) Boot reconciliation completed (imported: ${importedCount}, exported: ${exportedCount}, deletedInDb: ${deletedInDbCount}, deletedInGit: ${deletedInGitCount}).`)
     }
-    return { imported: importedCount, exported: exportedCount }
+    return {
+      imported: importedCount,
+      exported: exportedCount,
+      deletedInDb: deletedInDbCount,
+      deletedInGit: deletedInGitCount
+    }
   },
 
   async pushToOrigin() {
@@ -574,6 +914,7 @@ module.exports = {
       throw new Error('Git storage is not initialized.')
     }
     const rootUser = await WIKI.models.users.getRootUser()
+    const checkpoint = await this.loadCheckpoint()
     const beforeHead = await this.getHeadCommitHash()
 
     if (_.includes(['sync', 'pull'], this.mode)) {
@@ -587,8 +928,19 @@ module.exports = {
     }
 
     const afterHead = await this.getHeadCommitHash()
-    if (!skipImport && _.includes(['sync', 'pull'], this.mode) && beforeHead && afterHead && beforeHead !== afterHead) {
-      const rawDiff = await this.git.raw(['diff', '--name-status', '-M', '-z', beforeHead, afterHead])
+    let diffBaseCommit = beforeHead
+    if (
+      checkpoint &&
+      checkpoint.lastSyncedCommit &&
+      afterHead &&
+      checkpoint.lastSyncedCommit !== afterHead &&
+      (await this.isAncestorCommit(checkpoint.lastSyncedCommit, afterHead))
+    ) {
+      diffBaseCommit = checkpoint.lastSyncedCommit
+    }
+
+    if (!skipImport && _.includes(['sync', 'pull'], this.mode) && diffBaseCommit && afterHead && diffBaseCommit !== afterHead) {
+      const rawDiff = await this.git.raw(['diff', '--name-status', '-M', '-z', diffBaseCommit, afterHead])
       const changes = parseGitNameStatusZ(rawDiff).filter(ch => !shouldIgnoreRepoFile(ch.relPath))
 
       if (changes.length > 0) {
@@ -619,7 +971,9 @@ module.exports = {
       }
     }
 
-    return { beforeHead, afterHead, source }
+    await this.persistCheckpoint({ commitHash: afterHead })
+
+    return { beforeHead: diffBaseCommit, afterHead, source }
   },
 
   /**
@@ -749,6 +1103,9 @@ module.exports = {
    */
   async created(page) {
     return this.enqueueOp(`created:${page.path}`, async () => {
+      if (page.isPrivate === true || page.isPrivate === 1) {
+        return
+      }
       const fileName = this.resolvePageFileName(page)
       WIKI.logger.info(`(STORAGE/GIT) Committing new file [${page.localeCode}] ${page.path}...`)
       const filePath = path.join(this.repoPath, fileName)
@@ -774,6 +1131,19 @@ module.exports = {
   async updated(page) {
     return this.enqueueOp(`updated:${page.path}`, async () => {
       const fileName = this.resolvePageFileName(page)
+      if (page.isPrivate === true || page.isPrivate === 1) {
+        if (await this.isTrackedInGit(fileName)) {
+          await this.git.rm(['--ignore-unmatch', '--', fileName])
+          const author = this.resolveAuthor(page.authorName, page.authorEmail)
+          await this.commitPathIfChanged({
+            relPath: fileName,
+            message: `docs: remove private page ${page.path}`,
+            author
+          })
+          this.scheduleBackgroundPush()
+        }
+        return
+      }
       WIKI.logger.info(`(STORAGE/GIT) Committing updated file [${page.localeCode}] ${page.path}...`)
       const filePath = path.join(this.repoPath, fileName)
       await fs.outputFile(filePath, page.injectMetadata(), 'utf8')

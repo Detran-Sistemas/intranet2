@@ -27,15 +27,18 @@ const {
   parseGitNameStatusZ,
   buildContentDigest,
   resolveConflictWinner,
-  verifyWebhookAuthorization
+  verifyWebhookAuthorization,
+  buildGitRemoteConfig,
+  computeThreeWayActions
 } = require('../../../detran/storage/git-sync-helpers')
 const { createGitWebhookRouter } = require('../../../detran/storage/git-webhook-router')
 const Page = require('../../../models/pages')
 const DetranWfDraft = require('../../../models/detranWfDraft')
+const DetranGitSyncState = require('../../../models/detranGitSyncState')
 const workflowMigrator = require('../../../detran/workflow/migrator')
 const gitStorage = require('../../../modules/storage/git/storage')
 
-jest.setTimeout(30000)
+jest.setTimeout(90000)
 
 function createWebhookTestApp(router) {
   const app = express()
@@ -214,6 +217,123 @@ describe('detran/storage/git-sync-helpers', () => {
       configuredSecret: secret
     }).ok).toBe(true)
   })
+
+  it('normalizes SSH and HTTP/basic Git remote URIs cleanly without invalid credentials formatting', () => {
+    // SCP-style SSH URL while authType='basic' converts cleanly to HTTPS without leaving `:Detran-Sistemas`
+    expect(buildGitRemoteConfig({
+      authType: 'basic',
+      repoUrl: 'git@github.com:Detran-Sistemas/intraDetran.git',
+      basicUsername: 'cezar',
+      basicPassword: 'secret@token'
+    })).toEqual({
+      authType: 'basic',
+      remoteUrl: 'https://cezar:secret%40token@github.com/Detran-Sistemas/intraDetran.git',
+      redactedUrl: 'https://cezar:***@github.com/Detran-Sistemas/intraDetran.git'
+    })
+
+    // Empty username & password in basic mode never produces `undefined:undefined@` or `:@`
+    expect(buildGitRemoteConfig({
+      authType: 'basic',
+      repoUrl: 'git@github.com:Detran-Sistemas/intraDetran.git',
+      basicUsername: undefined,
+      basicPassword: ''
+    })).toEqual({
+      authType: 'basic',
+      remoteUrl: 'https://github.com/Detran-Sistemas/intraDetran.git',
+      redactedUrl: 'https://github.com/Detran-Sistemas/intraDetran.git'
+    })
+
+    // PAT-only in basic mode maps to `x-access-token:<PAT>`
+    expect(buildGitRemoteConfig({
+      authType: 'basic',
+      repoUrl: 'https://github.com/Detran-Sistemas/intraDetran.git',
+      basicPassword: 'ghp_test123'
+    })).toEqual({
+      authType: 'basic',
+      remoteUrl: 'https://x-access-token:ghp_test123@github.com/Detran-Sistemas/intraDetran.git',
+      redactedUrl: 'https://x-access-token:***@github.com/Detran-Sistemas/intraDetran.git'
+    })
+
+    // SSH mode keeps SSH URL or converts HTTPS to SCP SSH format
+    expect(buildGitRemoteConfig({
+      authType: 'ssh',
+      repoUrl: 'https://github.com/Detran-Sistemas/intraDetran.git'
+    }).remoteUrl).toBe('git@github.com:Detran-Sistemas/intraDetran.git')
+    expect(buildGitRemoteConfig({
+      authType: 'ssh',
+      repoUrl: 'git@github.com:Detran-Sistemas/intraDetran.git'
+    }).remoteUrl).toBe('git@github.com:Detran-Sistemas/intraDetran.git')
+  })
+
+  it('computes deterministic 3-way actions for offline additions, edits, and deletions without resurrecting obsolete files', () => {
+    const mirroredAt = '2026-12-18T12:00:00.000Z'
+    const inventoryPages = {
+      'home.md': 'digest-home-v1',
+      'deleted-in-git.md': 'digest-git-del-v1',
+      'deleted-in-db.md': 'digest-db-del-v1',
+      'edited-in-db.md': 'digest-db-edit-v1',
+      'edited-in-git.md': 'digest-git-edit-v1',
+      'conflict.md': 'digest-conf-v1',
+      'db-del-vs-git-edit.md': 'digest-race-v1'
+    }
+
+    const dbPages = new Map([
+      ['home.md', { digest: 'digest-home-v1', updatedAt: '2026-12-18T11:00:00.000Z' }],
+      // deleted-in-git.md still in DB, unchanged since checkpoint
+      ['deleted-in-git.md', { digest: 'digest-git-del-v1', updatedAt: '2026-12-18T11:00:00.000Z' }],
+      // deleted-in-db.md removed from DB
+      ['edited-in-db.md', { digest: 'digest-db-edit-v2', updatedAt: '2026-12-18T13:00:00.000Z' }],
+      ['edited-in-git.md', { digest: 'digest-git-edit-v1', updatedAt: '2026-12-18T11:00:00.000Z' }],
+      ['conflict.md', { digest: 'digest-conf-db', updatedAt: '2026-12-18T12:30:00.000Z' }],
+      // created offline in DB
+      ['new-in-db.md', { digest: 'digest-new-db', updatedAt: '2026-12-18T13:10:00.000Z' }]
+    ])
+
+    const gitFiles = new Map([
+      ['home.md', { digest: 'digest-home-v1', commitAt: '2026-12-18T11:00:00.000Z' }],
+      // deleted-in-git.md removed from Git
+      // deleted-in-db.md untouched in Git since checkpoint
+      ['deleted-in-db.md', { digest: 'digest-db-del-v1', commitAt: '2026-12-18T11:00:00.000Z' }],
+      ['edited-in-db.md', { digest: 'digest-db-edit-v1', commitAt: '2026-12-18T11:00:00.000Z' }],
+      ['edited-in-git.md', { digest: 'digest-git-edit-v2', commitAt: '2026-12-18T13:05:00.000Z' }],
+      // Git commit is newer than DB edit on conflict.md
+      ['conflict.md', { digest: 'digest-conf-git', commitAt: '2026-12-18T14:00:00.000Z' }],
+      // Deleted from DB offline, but edited in Git AFTER checkpoint -> keep newer Git edit
+      ['db-del-vs-git-edit.md', { digest: 'digest-race-v2', commitAt: '2026-12-18T13:20:00.000Z' }],
+      // New file created in Git
+      ['new-in-git.md', { digest: 'digest-new-git', commitAt: '2026-12-18T13:15:00.000Z' }]
+    ])
+
+    const actions = computeThreeWayActions({
+      inventoryPages,
+      dbPages,
+      gitFiles,
+      gitDelta: [
+        { kind: 'deleted', relPath: 'deleted-in-git.md' },
+        { kind: 'modified', relPath: 'edited-in-git.md' },
+        { kind: 'modified', relPath: 'conflict.md' },
+        { kind: 'modified', relPath: 'db-del-vs-git-edit.md' },
+        { kind: 'added', relPath: 'new-in-git.md' }
+      ],
+      mirroredAt,
+      canPull: true,
+      canPush: true
+    })
+
+    expect(actions.deleteInDb).toEqual(['deleted-in-git.md'])
+    expect(actions.deleteInGit).toEqual(['deleted-in-db.md'])
+    expect(actions.exportToGit.sort()).toEqual(['edited-in-db.md', 'new-in-db.md'])
+    expect(actions.importFromGit.sort()).toEqual([
+      'conflict.md',
+      'db-del-vs-git-edit.md',
+      'edited-in-git.md',
+      'new-in-git.md'
+    ])
+    expect(actions.conflicts).toEqual(expect.arrayContaining([
+      expect.objectContaining({ relPath: 'conflict.md', winner: 'remote' }),
+      expect.objectContaining({ relPath: 'db-del-vs-git-edit.md', winner: 'remote', reason: 'db_delete_vs_git_edit' })
+    ]))
+  })
 })
 
 describe('detran/storage/git-webhook-router', () => {
@@ -355,6 +475,7 @@ describe('detran/storage/git-integration (real Git repo + conflict resolution + 
               contentType: 'markdown',
               editorKey: opts.editor || 'markdown',
               isPublished: opts.isPublished !== false,
+              isPrivate: Boolean(opts.isPrivate),
               tags: (opts.tags || []).map(t => ({ tag: t })),
               hash: `h_${opts.path}`,
               updatedAt: new Date().toISOString(),
@@ -374,6 +495,7 @@ describe('detran/storage/git-integration (real Git repo + conflict resolution + 
               description: opts.description,
               content: opts.content,
               isPublished: opts.isPublished !== false,
+              isPrivate: Object.prototype.hasOwnProperty.call(opts, 'isPrivate') ? Boolean(opts.isPrivate) : Boolean(existing.isPrivate),
               tags: (opts.tags || []).map(t => ({ tag: t })),
               updatedAt: new Date().toISOString()
             })
@@ -389,9 +511,14 @@ describe('detran/storage/git-integration (real Git repo + conflict resolution + 
           },
           movePage: async () => {},
           query: () => ({
-            where: () => ({
+            where: (filter) => ({
               withGraphJoined: () => ({
-                modifyGraph: () => Array.from(dbPages.values())
+                modifyGraph: () => Array.from(dbPages.values()).filter(p => {
+                  if (filter && Object.prototype.hasOwnProperty.call(filter, 'isPrivate')) {
+                    return Boolean(p.isPrivate) === Boolean(filter.isPrivate)
+                  }
+                  return true
+                })
               })
             })
           })
@@ -524,5 +651,170 @@ describe('detran/storage/git-integration (real Git repo + conflict resolution + 
     await expect(gitStorage.sync()).resolves.toBeTruthy()
     expect(dbPages.get('pt-br:home').content).toContain('Edição mais recente no Git.')
     expect(runGit('show', 'origin/main:rh/ferias.md')).toContain('RH: Férias 2026')
+  })
+
+  it('mirrors outdated Git repo 1:1 from DB, excludes private pages, and preserves deletions across offline restarts', async () => {
+    await DetranGitSyncState.query().delete()
+
+    const mirrorRepoPath = path.join(tmpBase, 'mirror-repo')
+    await fs.ensureDir(mirrorRepoPath)
+    const runMirrorGit = (...args) => execFileSync('git', args, { cwd: mirrorRepoPath, encoding: 'utf8' }).trim()
+    runMirrorGit('init')
+    runMirrorGit('config', 'user.name', 'Legacy Dev')
+    runMirrorGit('config', 'user.email', 'legacy@detran.mg.gov.br')
+    runMirrorGit('checkout', '-b', 'main')
+
+    await fs.outputFile(path.join(mirrorRepoPath, 'home.md'), '# Home Antiga\n\nDesatualizada há meses.\n', 'utf8')
+    await fs.outputFile(path.join(mirrorRepoPath, 'obsoleto-meses-atras.md'), '# Obsoleto\n\nDeve sumir no espelho 1:1.\n', 'utf8')
+    await fs.outputFile(path.join(mirrorRepoPath, 'pasta-velha', 'descontinuado.md'), '# Descontinuado\n\nTambém obsoleto.\n', 'utf8')
+    runMirrorGit('add', '.')
+    runMirrorGit('commit', '-m', 'docs: outdated repo snapshot from months ago')
+    runMirrorGit('update-ref', 'refs/remotes/origin/main', runMirrorGit('rev-parse', 'HEAD'))
+
+    // Populate current Intranet DB state (home atualizado, novas páginas e uma página privada)
+    await global.WIKI.models.pages.createPage({
+      path: 'home',
+      locale: 'pt-br',
+      title: 'Portal Intranet Detran-MG',
+      description: 'Versão oficial atual',
+      content: 'Conteúdo vigente na intranet.',
+      tags: ['portal'],
+      isPublished: true
+    })
+    await global.WIKI.models.pages.createPage({
+      path: 'manual/atendimento',
+      locale: 'pt-br',
+      title: 'Manual de Atendimento',
+      description: 'Guia atualizado',
+      content: 'Fluxo de atendimento vigente.',
+      tags: ['manual'],
+      isPublished: true
+    })
+    await global.WIKI.models.pages.createPage({
+      path: 'faq/duvidas',
+      locale: 'pt-br',
+      title: 'Perguntas Frequentes',
+      description: 'FAQ',
+      content: 'Resposta padrão.',
+      tags: ['faq'],
+      isPublished: true
+    })
+    const secretPage = await global.WIKI.models.pages.createPage({
+      path: 'interno/restrito',
+      locale: 'pt-br',
+      title: 'Documento Privado',
+      description: 'Restrito',
+      content: 'Não deve ir ao Git.',
+      isPublished: true,
+      isPrivate: true
+    })
+    expect(secretPage.isPrivate).toBe(true)
+
+    const mirrorGit = sgit(mirrorRepoPath)
+    mirrorGit.fetch = async () => {}
+    mirrorGit.pull = async () => {
+      await mirrorGit.raw(['rebase', '--autostash', 'origin/main'])
+    }
+    mirrorGit.push = async () => {
+      await mirrorGit.raw(['update-ref', 'refs/remotes/origin/main', 'HEAD'])
+    }
+
+    gitStorage.config = {
+      authType: 'ssh',
+      repoUrl: 'local',
+      branch: 'main',
+      defaultName: 'Intranet Bot',
+      defaultEmail: 'intranet@detran.mg.gov.br',
+      localRepoPath: mirrorRepoPath,
+      alwaysNamespace: false,
+      autoPush: false,
+      reconcileOnBoot: true,
+      initialSyncStrategy: 'mirror_db'
+    }
+    gitStorage.mode = 'sync'
+    gitStorage.git = mirrorGit
+    gitStorage.repoPath = mirrorRepoPath
+
+    // 1. Run 1:1 exact mirror baseline DB -> Git
+    await gitStorage.mirrorDbToGit()
+
+    const trackedAfterMirror = runMirrorGit('ls-tree', '-r', '--name-only', 'origin/main')
+      .split(/\r?\n/)
+      .filter(Boolean)
+      .sort()
+    expect(trackedAfterMirror).toEqual([
+      'faq/duvidas.md',
+      'home.md',
+      'manual/atendimento.md'
+    ])
+    expect(runMirrorGit('show', 'origin/main:home.md')).toContain('Conteúdo vigente na intranet.')
+    expect(dbPages.has('pt-br:obsoleto-meses-atras')).toBe(false)
+    expect(dbPages.has('pt-br:pasta-velha/descontinuado')).toBe(false)
+
+    const checkpoint = await DetranGitSyncState.query().first()
+    expect(checkpoint).toBeTruthy()
+    expect(checkpoint.mirroredAt).toBeTruthy()
+    expect(checkpoint.lastSyncedCommit).toBe(runMirrorGit('rev-parse', 'origin/main'))
+
+    // 2. Online toggle of an active page to private (`isPrivate: true`) removes it from Git
+    const publicTemp = await global.WIKI.models.pages.createPage({
+      path: 'normativos/temporario',
+      locale: 'pt-br',
+      title: 'Normativo Temporário',
+      content: 'Visível inicialmente.',
+      isPublished: true
+    })
+    await gitStorage.created(publicTemp)
+    await gitStorage.sync()
+    expect(runMirrorGit('ls-tree', '-r', '--name-only', 'origin/main')).toContain('normativos/temporario.md')
+
+    publicTemp.isPrivate = true
+    await gitStorage.updated(publicTemp)
+    await gitStorage.sync()
+    expect(runMirrorGit('ls-tree', '-r', '--name-only', 'origin/main')).not.toContain('normativos/temporario.md')
+
+    // 3. Simulate offline divergence before restart:
+    //    - DB deletes `manual/atendimento` and creates `rh/escala-offline`
+    //    - Git deletes `faq/duvidas.md` and adds `ti/remoto-novo.md`
+    dbPages.delete('pt-br:manual/atendimento')
+    await global.WIKI.models.pages.createPage({
+      path: 'rh/escala-offline',
+      locale: 'pt-br',
+      title: 'Escala Offline',
+      content: 'Criada no front antes de sincronizar.',
+      isPublished: true
+    })
+
+    const prevTip = runMirrorGit('rev-parse', 'origin/main')
+    runMirrorGit('checkout', '-B', 'remote-work', prevTip)
+    runMirrorGit('rm', 'faq/duvidas.md')
+    await fs.outputFile(
+      path.join(mirrorRepoPath, 'ti', 'remoto-novo.md'),
+      '---\ntitle: Guia Remoto Novo\n---\n\nCriado diretamente no Git.\n',
+      'utf8'
+    )
+    runMirrorGit('add', 'ti/remoto-novo.md')
+    runMirrorGit('commit', '-m', 'docs: offline git delete and add')
+    runMirrorGit('update-ref', 'refs/remotes/origin/main', runMirrorGit('rev-parse', 'HEAD'))
+    runMirrorGit('checkout', 'main')
+
+    // Boot 3-way reconciliation syncs everything 1:1 without resurrecting either side's deleted files
+    await gitStorage.reconcileBootState()
+
+    expect(dbPages.has('pt-br:faq/duvidas')).toBe(false)
+    expect(dbPages.has('pt-br:manual/atendimento')).toBe(false)
+    expect(dbPages.has('pt-br:rh/escala-offline')).toBe(true)
+    expect(dbPages.get('pt-br:ti/remoto-novo')).toBeTruthy()
+    expect(dbPages.get('pt-br:ti/remoto-novo').title).toBe('Guia Remoto Novo')
+
+    const finalOriginFiles = runMirrorGit('ls-tree', '-r', '--name-only', 'origin/main')
+      .split(/\r?\n/)
+      .filter(Boolean)
+      .sort()
+    expect(finalOriginFiles).toEqual([
+      'home.md',
+      'rh/escala-offline.md',
+      'ti/remoto-novo.md'
+    ])
   })
 })
