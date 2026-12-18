@@ -7,6 +7,14 @@ const mime = require('mime-types').lookup
 const _ = require('lodash')
 
 const pageHelper = require('../../../helpers/page.js')
+const DetranWfDraft = require('../../../models/detranWfDraft')
+const {
+  normalizeRelPath,
+  shouldIgnoreRepoFile,
+  parseTagsList,
+  extractMarkdownTitleFallback,
+  resolveImportWorkflowAction
+} = require('../../../detran/storage/git-sync-helpers')
 
 /* global WIKI */
 
@@ -24,26 +32,26 @@ module.exports = {
       new Transform({
         objectMode: true,
         transform: async (file, enc, cb) => {
-          const relPath = file.path.substr(fullPath.length + 1)
-          if (file.stats.size < 1) {
-            // Skip directories and zero-byte files
+          const normalizedRelPath = normalizeRelPath(file.path.substr(fullPath.length + 1))
+          if (file.stats.isDirectory() || file.stats.size < 1 || shouldIgnoreRepoFile(normalizedRelPath)) {
+            // Skip directories, zero-byte files, and non-content repository files
             return cb()
-          } else if (relPath && relPath.length > 3) {
-            WIKI.logger.info(`(STORAGE/${moduleName}) Processing ${relPath}...`)
-            const contentType = pageHelper.getContentType(relPath)
+          } else if (normalizedRelPath && normalizedRelPath.length > 3) {
+            WIKI.logger.info(`(STORAGE/${moduleName}) Processing ${normalizedRelPath}...`)
+            const contentType = pageHelper.getContentType(normalizedRelPath)
             if (contentType) {
               // -> Page
 
               try {
                 await this.processPage({
                   user: rootUser,
-                  relPath: relPath,
+                  relPath: normalizedRelPath,
                   fullPath: fullPath,
                   contentType: contentType,
                   moduleName: moduleName
                 })
               } catch (err) {
-                WIKI.logger.warn(`(STORAGE/${moduleName}) Failed to process page ${relPath}`)
+                WIKI.logger.warn(`(STORAGE/${moduleName}) Failed to process page ${normalizedRelPath}`)
                 WIKI.logger.warn(err)
               }
             } else {
@@ -52,13 +60,13 @@ module.exports = {
               try {
                 await this.processAsset({
                   user: rootUser,
-                  relPath: relPath,
+                  relPath: normalizedRelPath,
                   file: file,
                   contentType: contentType,
                   moduleName: moduleName
                 })
               } catch (err) {
-                WIKI.logger.warn(`(STORAGE/${moduleName}) Failed to process asset ${relPath}`)
+                WIKI.logger.warn(`(STORAGE/${moduleName}) Failed to process asset ${normalizedRelPath}`)
                 WIKI.logger.warn(err)
               }
             }
@@ -70,47 +78,157 @@ module.exports = {
     this.clearFolderCache()
   },
 
+  async upsertWorkflowDraftFromImport ({
+    user,
+    currentPage,
+    contentPath,
+    pageData,
+    contentType,
+    parsedTags,
+    moduleName
+  }) {
+    const targetTitle = String(
+      _.get(pageData, 'title') ||
+      (currentPage && currentPage.title) ||
+      extractMarkdownTitleFallback(pageData.content, contentPath)
+    ).trim()
+    const targetDescription = _.get(pageData, 'description', currentPage ? currentPage.description : '') || ''
+    const resolvedEditor = _.get(pageData, 'editor') ||
+      (currentPage && currentPage.editorKey) ||
+      (await WIKI.models.editors.getDefaultEditor(contentType)) ||
+      'markdown'
+    const normalizedTags = parsedTags !== null ?
+      parsedTags :
+      (currentPage && Array.isArray(currentPage.tags) ? currentPage.tags.map(t => t.tag) : [])
+
+    const existingDraft = await DetranWfDraft.query()
+      .where({
+        path: contentPath.path,
+        locale: contentPath.locale
+      })
+      .whereNotIn('state', ['published', 'archived'])
+      .orderBy('id', 'desc')
+      .first()
+
+    if (existingDraft) {
+      await existingDraft.$query().patch({
+        pageId: currentPage ? currentPage.id : existingDraft.pageId,
+        baseHash: currentPage ? currentPage.hash : existingDraft.baseHash,
+        title: targetTitle,
+        description: targetDescription,
+        content: pageData.content,
+        contentType,
+        editorKey: resolvedEditor,
+        tags: normalizedTags
+      })
+      WIKI.logger.info(`(STORAGE/${moduleName}) Updated workflow draft #${existingDraft.id} for [${contentPath.locale}] ${contentPath.path}`)
+      return { status: 'draft', draftId: existingDraft.id, path: contentPath.path, locale: contentPath.locale }
+    }
+
+    const inserted = await DetranWfDraft.query().insert({
+      pageId: currentPage ? currentPage.id : null,
+      baseHash: currentPage ? currentPage.hash : null,
+      path: contentPath.path,
+      locale: contentPath.locale,
+      title: targetTitle,
+      description: targetDescription,
+      content: pageData.content,
+      contentType,
+      editorKey: resolvedEditor,
+      tags: normalizedTags,
+      decisions: '{}',
+      state: 'draft',
+      approvalMode: '1_level',
+      currentLevel: 1,
+      authorId: user && user.id ? Number(user.id) : 1
+    })
+    WIKI.logger.info(`(STORAGE/${moduleName}) Created workflow draft #${inserted.id} for [${contentPath.locale}] ${contentPath.path}`)
+    return { status: 'draft', draftId: inserted.id, path: contentPath.path, locale: contentPath.locale }
+  },
+
   async processPage ({ user, fullPath, relPath, contentType, moduleName }) {
-    const normalizedRelPath = relPath.replace(/\\/g, '/')
+    const normalizedRelPath = normalizeRelPath(relPath)
+    if (shouldIgnoreRepoFile(normalizedRelPath)) {
+      return { status: 'skipped', reason: 'ignored_repo_file', relPath: normalizedRelPath }
+    }
+
     const contentPath = pageHelper.getPagePath(normalizedRelPath)
-    const itemContents = await fs.readFile(path.join(fullPath, relPath), 'utf8')
+    const itemContents = await fs.readFile(path.join(fullPath, normalizedRelPath), 'utf8')
     const pageData = WIKI.models.pages.parseMetadata(itemContents, contentType)
+
+    if (!pageData || !String(pageData.content || '').trim()) {
+      WIKI.logger.warn(`(STORAGE/${moduleName}) Skipping empty page content: ${normalizedRelPath}`)
+      return { status: 'skipped', reason: 'empty_content', path: contentPath.path, locale: contentPath.locale }
+    }
+
     const currentPage = await WIKI.models.pages.getPageFromDb({
       path: contentPath.path,
       locale: contentPath.locale
     })
-    const newTags = !_.isNil(pageData.tags) ? _.get(pageData, 'tags', '').split(', ') : false
+    const parsedTags = parseTagsList(pageData.tags)
+    const wfAction = resolveImportWorkflowAction(pageData)
+
+    if (wfAction.mode === 'draft') {
+      try {
+        return await this.upsertWorkflowDraftFromImport({
+          user,
+          currentPage,
+          contentPath,
+          pageData,
+          contentType,
+          parsedTags,
+          moduleName
+        })
+      } catch (draftErr) {
+        WIKI.logger.warn(`(STORAGE/${moduleName}) Failed to route ${normalizedRelPath} into workflow draft, skipping direct publish: ${draftErr.message}`)
+        return { status: 'error', path: contentPath.path, locale: contentPath.locale, error: draftErr.message }
+      }
+    }
+
+    const resolvedTitle = String(
+      _.get(pageData, 'title') ||
+      (currentPage ? currentPage.title : extractMarkdownTitleFallback(pageData.content, contentPath))
+    ).trim()
+    const resolvedDescription = String(
+      _.get(pageData, 'description', currentPage ? currentPage.description : '') || ''
+    )
+
     if (currentPage) {
-      // Already in the DB, can mark as modified
+      // Already in the DB, mark as modified
       WIKI.logger.info(`(STORAGE/${moduleName}) Page marked as modified: ${normalizedRelPath}`)
       await WIKI.models.pages.updatePage({
         id: currentPage.id,
-        title: _.get(pageData, 'title', currentPage.title),
-        description: _.get(pageData, 'description', currentPage.description) || '',
-        tags: newTags || currentPage.tags.map(t => t.tag),
-        isPublished: _.get(pageData, 'isPublished', currentPage.isPublished),
+        title: resolvedTitle || currentPage.title,
+        description: resolvedDescription,
+        tags: parsedTags !== null ? parsedTags : (currentPage.tags || []).map(t => t.tag),
+        isPublished: true,
         isPrivate: false,
         content: pageData.content,
         user: user,
-        skipStorage: true
+        skipStorage: true,
+        skipAccessCheck: true
       })
+      return { status: 'updated', path: contentPath.path, locale: contentPath.locale }
     } else {
-      // Not in the DB, can mark as new
+      // Not in the DB, mark as new
       WIKI.logger.info(`(STORAGE/${moduleName}) Page marked as new: ${normalizedRelPath}`)
-      const pageEditor = await WIKI.models.editors.getDefaultEditor(contentType)
+      const defaultEditor = await WIKI.models.editors.getDefaultEditor(contentType)
+      const resolvedEditor = _.get(pageData, 'editor') || defaultEditor
       await WIKI.models.pages.createPage({
         path: contentPath.path,
         locale: contentPath.locale,
-        title: _.get(pageData, 'title', _.last(contentPath.path.split('/'))),
-        description: _.get(pageData, 'description', '') || '',
-        tags: newTags || [],
-        isPublished: _.get(pageData, 'isPublished', true),
+        title: resolvedTitle,
+        description: resolvedDescription,
+        tags: parsedTags || [],
+        isPublished: true,
         isPrivate: false,
         content: pageData.content,
         user: user,
-        editor: pageEditor,
-        skipStorage: true
+        editor: resolvedEditor,
+        skipStorage: true,
+        skipAccessCheck: true
       })
+      return { status: 'created', path: contentPath.path, locale: contentPath.locale }
     }
   },
 

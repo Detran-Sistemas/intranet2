@@ -100,7 +100,14 @@ module.exports = async () => {
   // GraphQL Server
   // ----------------------------------------
 
-  app.use(bodyParser.json({ limit: WIKI.config.bodyParserLimit || '1mb' }))
+  app.use(bodyParser.json({
+    limit: WIKI.config.bodyParserLimit || '1mb',
+    verify: (req, res, buf) => {
+      if (buf && buf.length > 0) {
+        req.rawBody = buf
+      }
+    }
+  }))
   await WIKI.servers.startGraphQL()
 
   // ----------------------------------------

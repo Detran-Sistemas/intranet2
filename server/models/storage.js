@@ -179,8 +179,11 @@ module.exports = class Storage extends Model {
 
   static async pageEvent({ event, page }) {
     try {
-      for (let target of this.targets) {
-        await target.fn[event](page)
+      const activeTargets = Array.isArray(this.targets) ? this.targets : []
+      for (const target of activeTargets) {
+        if (target && target.fn && typeof target.fn[event] === 'function') {
+          await target.fn[event](page)
+        }
       }
     } catch (err) {
       WIKI.logger.warn(err)
@@ -190,8 +193,12 @@ module.exports = class Storage extends Model {
 
   static async assetEvent({ event, asset }) {
     try {
-      for (let target of this.targets) {
-        await target.fn[`asset${_.capitalize(event)}`](asset)
+      const activeTargets = Array.isArray(this.targets) ? this.targets : []
+      const handlerName = `asset${_.capitalize(event)}`
+      for (const target of activeTargets) {
+        if (target && target.fn && typeof target.fn[handlerName] === 'function') {
+          await target.fn[handlerName](asset)
+        }
       }
     } catch (err) {
       WIKI.logger.warn(err)

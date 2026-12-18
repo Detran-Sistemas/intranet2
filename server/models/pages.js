@@ -192,43 +192,56 @@ module.exports = class Page extends Model {
    * @returns {Object} Parsed Page Metadata with Raw Content
    */
   static parseMetadata (raw, contentType) {
-    let result
+    const normalizedRaw = String(raw || '').replace(/\r\n/g, '\n')
     try {
       switch (contentType) {
-        case 'markdown':
-          result = frontmatterRegex.markdown.exec(raw)
-          if (result[2]) {
+        case 'markdown': {
+          const emptyFm = normalizedRaw.match(/^---\n---\n*([\s\S]*)$/)
+          if (emptyFm) {
             return {
-              ...yaml.safeLoad(result[2]),
-              content: result[3]
+              content: emptyFm[1] || ''
             }
-          } else {
-            // Attempt legacy v1 format
-            result = frontmatterRegex.legacy.exec(raw)
-            if (result[2]) {
+          }
+          const fmMatch = normalizedRaw.match(/^---\n([\s\S]*?)\n---(?:\n+([\s\S]*))?$/)
+          if (fmMatch && fmMatch[1] !== undefined) {
+            const parsedYaml = yaml.safeLoad(fmMatch[1])
+            if (_.isPlainObject(parsedYaml)) {
               return {
-                title: result[2],
-                description: result[4],
-                content: result[5]
+                ...parsedYaml,
+                content: fmMatch[2] || ''
+              }
+            }
+          }
+          // Attempt legacy v1 format
+          const legacyResult = frontmatterRegex.legacy.exec(normalizedRaw)
+          if (legacyResult && legacyResult[2]) {
+            return {
+              title: legacyResult[2],
+              description: legacyResult[4],
+              content: legacyResult[5] || ''
+            }
+          }
+          break
+        }
+        case 'html': {
+          const result = frontmatterRegex.html.exec(normalizedRaw)
+          if (result && result[2]) {
+            const parsedYaml = yaml.safeLoad(result[2])
+            if (_.isPlainObject(parsedYaml)) {
+              return {
+                ...parsedYaml,
+                content: result[3] || ''
               }
             }
           }
           break
-        case 'html':
-          result = frontmatterRegex.html.exec(raw)
-          if (result[2]) {
-            return {
-              ...yaml.safeLoad(result[2]),
-              content: result[3]
-            }
-          }
-          break
+        }
       }
     } catch (err) {
-      WIKI.logger.warn('Failed to parse page metadata. Invalid syntax.')
+      WIKI.logger.warn('Failed to parse page metadata. Falling back to raw content.')
     }
     return {
-      content: raw
+      content: normalizedRaw
     }
   }
 

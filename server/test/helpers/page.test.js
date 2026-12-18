@@ -1,4 +1,5 @@
-const { injectPageMetadata, isReservedPath, parsePath } = require('../../helpers/page')
+const { injectPageMetadata, isReservedPath, parsePath, getPagePath } = require('../../helpers/page')
+const Page = require('../../models/pages')
 
 describe('helpers/page/injectPageMetadata', () => {
   const page = {
@@ -107,6 +108,46 @@ describe('helpers/page/isReservedPath & parsePath hardening', () => {
       private: false,
       privateNS: '',
       explicitLocale: true
+    })
+  })
+
+  it('escapes YAML frontmatter safely and preserves round-trip via parseMetadata', () => {
+    const complexPage = {
+      title: 'Manual: Procedimento #1 "CNH"',
+      description: 'Linha 1: detalhes\nLinha 2: #notas',
+      isPublished: true,
+      contentType: 'markdown',
+      editorKey: 'markdown',
+      tags: [{ tag: 'cnh' }, { tag: 'manual' }],
+      updatedAt: '2026-12-18T10:00:00.000Z',
+      createdAt: '2026-12-01T10:00:00.000Z',
+      content: '# Conteúdo\n\nTexto com CRLF\n'
+    }
+
+    const serialized = injectPageMetadata(complexPage)
+    const parsed = Page.parseMetadata(serialized.replace(/\n/g, '\r\n'), 'markdown')
+
+    expect(parsed.title).toBe(complexPage.title)
+    expect(parsed.description).toBe(complexPage.description)
+    expect(parsed.published).toBe(true)
+    expect(parsed.tags).toBe('cnh, manual')
+    expect(parsed.content).toContain('# Conteúdo')
+  })
+
+  it('getPagePath keeps dots in paths and avoids treating ti/rh folders as locales', () => {
+    global.WIKI.config.lang = { code: 'pt-br', namespaces: ['pt-br', 'en'] }
+
+    expect(getPagePath('ti/manual-sistemas.md')).toEqual({
+      locale: 'pt-br',
+      path: 'ti/manual-sistemas'
+    })
+    expect(getPagePath('rh/ferias/guia.v2.md')).toEqual({
+      locale: 'pt-br',
+      path: 'rh/ferias/guia.v2'
+    })
+    expect(getPagePath('en/manual.md')).toEqual({
+      locale: 'en',
+      path: 'manual'
     })
   })
 })

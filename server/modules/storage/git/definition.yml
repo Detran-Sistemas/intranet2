@@ -10,7 +10,7 @@ supportedModes:
   - push
   - pull
 defaultMode: sync
-schedule: PT5M
+schedule: PT1M
 props:
   authType:
     type: String
@@ -99,6 +99,19 @@ props:
     default: ''
     hint: Optional - Absolute path to the Git binary, when not available in PATH. Leave empty to use the default PATH location (recommended).
     order: 50
+  autoPush:
+    type: Boolean
+    title: Auto-Push on Frontend Save
+    default: true
+    hint: Automatically push frontend page commits to the remote repository in background with short debounce.
+    order: 60
+  webhookSecret:
+    type: String
+    title: Webhook Secret (GitHub HMAC / Token)
+    default: ''
+    sensitive: true
+    hint: Secret used to authenticate POST /api/detran/storage/git/webhook (X-Hub-Signature-256 or X-Webhook-Token) for immediate Git -> Intranet sync.
+    order: 70
 actions:
   - handler: syncUntracked
     label: Add Untracked Changes

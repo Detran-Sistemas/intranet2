@@ -3,6 +3,11 @@ const _ = require('lodash')
 const crypto = require('crypto')
 const path = require('path')
 const { RESERVED_PREFIXES } = require('../detran/workflow/path-validator')
+const {
+  formatYamlFrontmatterScalar,
+  parseTagsList,
+  normalizeRelPath
+} = require('../detran/storage/git-sync-helpers')
 
 const localeSegmentRegex = /^[A-Z]{2}(-[A-Z]{2})?$/i
 const localeFolderRegex = /^([a-z]{2}(?:-[a-z]{2})?\/)?(.*)/i
@@ -76,20 +81,22 @@ module.exports = {
    * Inject Page Metadata
    */
   injectPageMetadata(page) {
+    const isHtml = page.contentType === 'html'
+    const normalizedTags = parseTagsList(page.tags) || []
     let meta = [
       ['title', page.title],
-      ['description', page.description],
-      ['published', page.isPublished.toString()],
-      ['date', page.updatedAt],
-      ['tags', page.tags ? page.tags.map(t => t.tag).join(', ') : ''],
-      ['editor', page.editorKey],
-      ['dateCreated', page.createdAt]
+      ['description', page.description || ''],
+      ['published', page.isPublished !== undefined && page.isPublished !== null ? page.isPublished.toString() : 'true'],
+      ['date', page.updatedAt || ''],
+      ['tags', normalizedTags.join(', ')],
+      ['editor', page.editorKey || 'markdown'],
+      ['dateCreated', page.createdAt || '']
     ]
     switch (page.contentType) {
       case 'markdown':
-        return '---\n' + meta.map(mt => `${mt[0]}: ${mt[1]}`).join('\n') + '\n---\n\n' + page.content
+        return '---\n' + meta.map(mt => `${mt[0]}: ${formatYamlFrontmatterScalar(mt[1])}`).join('\n') + '\n---\n\n' + page.content
       case 'html':
-        return '<!--\n' + meta.map(mt => `${mt[0]}: ${mt[1]}`).join('\n') + '\n-->\n\n' + page.content
+        return '<!--\n' + meta.map(mt => `${mt[0]}: ${formatYamlFrontmatterScalar(mt[1], { htmlSafe: isHtml })}`).join('\n') + '\n-->\n\n' + page.content
       case 'json':
         return {
           ...page.content,
@@ -141,20 +148,42 @@ module.exports = {
   /**
    * Get Page Meta object from disk path
    */
-  getPagePath (filePath) {
-    let fpath = filePath
-    if (process.platform === 'win32') {
-      fpath = filePath.replace(/\\/g, '/')
+  getPagePath (filePath, opts = {}) {
+    let fpath = normalizeRelPath(filePath)
+    const lastSlash = fpath.lastIndexOf('/')
+    const lastDot = fpath.lastIndexOf('.')
+    if (lastDot > lastSlash) {
+      fpath = fpath.slice(0, lastDot)
     }
+
+    const defaultLocale = _.get(global, 'WIKI.config.lang.code', 'en')
     let meta = {
-      locale: WIKI.config.lang.code,
-      path: _.initial(fpath.split('.')).join('')
+      locale: defaultLocale,
+      path: fpath || 'home'
     }
+
     const result = localeFolderRegex.exec(meta.path)
-    if (result[1]) {
-      meta = {
-        locale: result[1].replace('/', ''),
-        path: result[2]
+    if (result && result[1]) {
+      const candidateLocale = result[1].replace('/', '')
+      let knownLocales = Array.isArray(opts.knownLocales) ?
+        opts.knownLocales.map(l => String(l || '').toLowerCase()).filter(Boolean) :
+        null
+
+      if (!knownLocales) {
+        const nsLocales = _.get(global, 'WIKI.config.lang.namespaces', null)
+        if (Array.isArray(nsLocales) && nsLocales.length > 0) {
+          knownLocales = _.uniq([...nsLocales, defaultLocale].map(l => String(l || '').toLowerCase()).filter(Boolean))
+        }
+      }
+
+      if (!knownLocales || knownLocales.includes(candidateLocale.toLowerCase())) {
+        const matchedLocale = knownLocales ?
+          (knownLocales.find(l => l === candidateLocale.toLowerCase()) || candidateLocale) :
+          candidateLocale
+        meta = {
+          locale: matchedLocale,
+          path: result[2] || 'home'
+        }
       }
     }
     return meta

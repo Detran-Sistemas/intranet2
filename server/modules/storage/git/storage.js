@@ -2,521 +2,1037 @@ const path = require('path')
 const sgit = require('simple-git')
 const fs = require('fs-extra')
 const _ = require('lodash')
-const { pipeline } = require('node:stream/promises')
-const { Transform } = require('node:stream')
+const { pipeline } = require('stream/promises')
+const { Transform } = require('stream')
 const klaw = require('klaw')
 const os = require('os')
 
 const pageHelper = require('../../../helpers/page')
 const assetHelper = require('../../../helpers/asset')
 const commonDisk = require('../disk/common')
+const { logSecurityAuditEvent } = require('../../../helpers/security-audit-logger')
+const {
+  normalizeRelPath,
+  shouldIgnoreRepoFile,
+  sanitizeGitAuthor,
+  parseGitNameStatusZ,
+  buildContentDigest,
+  resolveConflictWinner,
+  parseTagsList
+} = require('../../../detran/storage/git-sync-helpers')
 
 /* global WIKI */
 
+const AUTO_PUSH_DEBOUNCE_MS = 2000
+
 module.exports = {
   git: null,
-  repoPath: path.resolve(WIKI.ROOTPATH, WIKI.config.dataPath, 'repo'),
+  repoPath: (typeof WIKI !== 'undefined' && WIKI.ROOTPATH && WIKI.config && WIKI.config.dataPath) ?
+    path.resolve(WIKI.ROOTPATH, WIKI.config.dataPath, 'repo') :
+    path.resolve(process.cwd(), 'data', 'repo'),
+  _opQueue: Promise.resolve(),
+  _pushTimer: null,
+
+  enqueueOp(opName, fn) {
+    const run = async () => {
+      return fn()
+    }
+    const next = this._opQueue.then(run, run)
+    this._opQueue = next.catch(() => {})
+    return next
+  },
+
+  unscheduleBackgroundPush() {
+    if (this._pushTimer) {
+      clearTimeout(this._pushTimer)
+      this._pushTimer = null
+    }
+  },
+
+  scheduleBackgroundPush(delayMs = AUTO_PUSH_DEBOUNCE_MS) {
+    const autoPushEnabled = !this.config || this.config.autoPush !== false
+    const canPushMode = _.includes(['sync', 'push'], this.mode)
+    if (!autoPushEnabled || !canPushMode || !this.git) {
+      return
+    }
+    this.unscheduleBackgroundPush()
+    this._pushTimer = setTimeout(() => {
+      this._pushTimer = null
+      this.enqueueOp('autoPush', async () => {
+        try {
+          await this._performSyncInternal({ skipImport: false, source: 'auto_push' })
+          if (WIKI.models && WIKI.models.storage) {
+            await WIKI.models.storage.query().patch({
+              state: {
+                status: 'operational',
+                message: '',
+                lastAttempt: new Date().toISOString()
+              }
+            }).where('key', 'git')
+          }
+        } catch (err) {
+          WIKI.logger.warn(`(STORAGE/GIT) Background auto-push deferred: ${err.message}`)
+        }
+      }).catch(() => {})
+    }, Math.max(100, Number(delayMs) || AUTO_PUSH_DEBOUNCE_MS))
+    if (typeof this._pushTimer.unref === 'function') {
+      this._pushTimer.unref()
+    }
+  },
+
+  resolvePageFileName(page) {
+    let fileName = `${page.path}.${pageHelper.getFileExtension(page.contentType)}`
+    if (this.config && (this.config.alwaysNamespace || (WIKI.config.lang.namespacing && WIKI.config.lang.code !== page.localeCode))) {
+      fileName = `${page.localeCode}/${fileName}`
+    }
+    return normalizeRelPath(fileName)
+  },
+
+  resolveAuthor(name, email) {
+    return sanitizeGitAuthor({
+      name,
+      email,
+      defaultName: this.config && this.config.defaultName,
+      defaultEmail: this.config && this.config.defaultEmail
+    })
+  },
+
+  async hasPendingChanges(relPath) {
+    if (!this.git) return false
+    const statusArgs = ['status', '--porcelain']
+    if (relPath) {
+      statusArgs.push('--', normalizeRelPath(relPath))
+    }
+    const out = await this.git.raw(statusArgs)
+    return Boolean(String(out || '').trim())
+  },
+
+  async isTrackedInGit(relPath) {
+    if (!this.git) return false
+    try {
+      const out = await this.git.raw(['ls-files', '--', normalizeRelPath(relPath)])
+      return Boolean(String(out || '').trim())
+    } catch {
+      return false
+    }
+  },
+
+  async getHeadCommitHash() {
+    try {
+      const hash = await this.git.revparse(['HEAD'])
+      return String(hash || '').trim() || null
+    } catch {
+      return null
+    }
+  },
+
+  async getRemoteFileCommitTimestamp(relPath) {
+    try {
+      const out = await this.git.raw([
+        'log',
+        '-1',
+        '--format=%cI',
+        `origin/${this.config.branch}`,
+        '--',
+        normalizeRelPath(relPath)
+      ])
+      return String(out || '').trim() || null
+    } catch {
+      return null
+    }
+  },
+
+  async getRemoteFileContent(relPath) {
+    try {
+      return await this.git.raw(['show', `origin/${this.config.branch}:${normalizeRelPath(relPath)}`])
+    } catch {
+      return null
+    }
+  },
+
+  async commitPathIfChanged({ relPath, message, author }) {
+    const cleanRel = normalizeRelPath(relPath)
+    if (!(await this.hasPendingChanges(cleanRel))) {
+      return false
+    }
+    await this.git.add(['--', cleanRel])
+    if (!(await this.hasPendingChanges(cleanRel))) {
+      return false
+    }
+    await this.git.commit(message, cleanRel, {
+      '--author': author.formatted
+    })
+    return true
+  },
+
   async activated() {
     // not used
   },
+
   async deactivated() {
-    // not used
+    this.unscheduleBackgroundPush()
   },
+
   /**
    * INIT
    */
   async init() {
-    WIKI.logger.info('(STORAGE/GIT) Initializing...')
-    this.repoPath = path.resolve(WIKI.ROOTPATH, this.config.localRepoPath)
-    await fs.ensureDir(this.repoPath)
-    this.git = sgit(this.repoPath, { maxConcurrentProcesses: 1 })
+    return this.enqueueOp('init', async () => {
+      WIKI.logger.info('(STORAGE/GIT) Initializing...')
+      this.repoPath = path.resolve(WIKI.ROOTPATH, this.config.localRepoPath)
+      await fs.ensureDir(this.repoPath)
+      this.git = sgit(this.repoPath, { maxConcurrentProcesses: 1 })
 
-    // Set custom binary path
-    if (!_.isEmpty(this.config.gitBinaryPath)) {
-      this.git.customBinary(this.config.gitBinaryPath)
-    }
-
-    // Initialize repo (if needed)
-    WIKI.logger.info('(STORAGE/GIT) Checking repository state...')
-    const isRepo = await this.git.checkIsRepo()
-    if (!isRepo) {
-      WIKI.logger.info('(STORAGE/GIT) Initializing local repository...')
-      await this.git.init()
-    }
-
-    // Disable quotePath, color output
-    // Link https://git-scm.com/docs/git-config#Documentation/git-config.txt-corequotePath
-    await this.git.raw(['config', '--local', 'core.quotepath', false])
-    await this.git.raw(['config', '--local', 'color.ui', false])
-
-    // Set default author
-    await this.git.raw(['config', '--local', 'user.email', this.config.defaultEmail])
-    await this.git.raw(['config', '--local', 'user.name', this.config.defaultName])
-
-    // Purge existing remotes
-    WIKI.logger.info('(STORAGE/GIT) Listing existing remotes...')
-    const remotes = await this.git.getRemotes()
-    if (remotes.length > 0) {
-      WIKI.logger.info('(STORAGE/GIT) Purging existing remotes...')
-      for (let remote of remotes) {
-        await this.git.removeRemote(remote.name)
+      if (!_.isEmpty(this.config.gitBinaryPath)) {
+        this.git.customBinary(this.config.gitBinaryPath)
       }
-    }
 
-    // Add remote
-    WIKI.logger.info('(STORAGE/GIT) Setting SSL Verification config...')
-    await this.git.raw(['config', '--local', '--bool', 'http.sslVerify', _.toString(this.config.verifySSL)])
-    switch (this.config.authType) {
-      case 'ssh':
-        WIKI.logger.info('(STORAGE/GIT) Setting SSH Command config...')
-        if (this.config.sshPrivateKeyMode === 'contents') {
-          try {
-            this.config.sshPrivateKeyPath = path.resolve(WIKI.ROOTPATH, WIKI.config.dataPath, 'secure/git-ssh.pem')
-            await fs.outputFile(this.config.sshPrivateKeyPath, this.config.sshPrivateKeyContent + os.EOL, {
-              encoding: 'utf8',
-              mode: 0o600
-            })
-          } catch (err) {
-            WIKI.logger.error(err)
-            throw err
+      WIKI.logger.info('(STORAGE/GIT) Checking repository state...')
+      const isRepo = await this.git.checkIsRepo()
+      if (!isRepo) {
+        WIKI.logger.info('(STORAGE/GIT) Initializing local repository...')
+        await this.git.init()
+      }
+
+      await this.git.raw(['config', '--local', 'core.quotepath', 'false'])
+      await this.git.raw(['config', '--local', 'color.ui', 'false'])
+
+      const defaultAuthor = this.resolveAuthor(this.config.defaultName, this.config.defaultEmail)
+      await this.git.raw(['config', '--local', 'user.email', defaultAuthor.email])
+      await this.git.raw(['config', '--local', 'user.name', defaultAuthor.name])
+
+      // Purge stale lock if left over from an unexpected process crash on restart
+      const indexLockPath = path.join(this.repoPath, '.git', 'index.lock')
+      if (await fs.pathExists(indexLockPath)) {
+        WIKI.logger.warn('(STORAGE/GIT) Removing stale .git/index.lock from previous crash...')
+        await fs.remove(indexLockPath).catch(() => {})
+      }
+
+      WIKI.logger.info('(STORAGE/GIT) Listing existing remotes...')
+      const remotes = await this.git.getRemotes()
+      if (remotes.length > 0) {
+        WIKI.logger.info('(STORAGE/GIT) Purging existing remotes...')
+        for (const remote of remotes) {
+          await this.git.removeRemote(remote.name)
+        }
+      }
+
+      WIKI.logger.info('(STORAGE/GIT) Setting SSL Verification config...')
+      await this.git.raw(['config', '--local', '--bool', 'http.sslVerify', _.toString(this.config.verifySSL)])
+      switch (this.config.authType) {
+        case 'ssh':
+          WIKI.logger.info('(STORAGE/GIT) Setting SSH Command config...')
+          if (this.config.sshPrivateKeyMode === 'contents') {
+            try {
+              this.config.sshPrivateKeyPath = path.resolve(WIKI.ROOTPATH, WIKI.config.dataPath, 'secure/git-ssh.pem')
+              await fs.outputFile(this.config.sshPrivateKeyPath, this.config.sshPrivateKeyContent + os.EOL, {
+                encoding: 'utf8',
+                mode: 0o600
+              })
+            } catch (err) {
+              WIKI.logger.error(err)
+              throw err
+            }
           }
+          await this.git.addConfig('core.sshCommand', `ssh -i "${this.config.sshPrivateKeyPath}" -o StrictHostKeyChecking=no`)
+          WIKI.logger.info('(STORAGE/GIT) Adding origin remote via SSH...')
+          await this.git.addRemote('origin', this.config.repoUrl)
+          break
+        default: {
+          WIKI.logger.info('(STORAGE/GIT) Adding origin remote via HTTP/S...')
+          let originUrl = ''
+          if (_.startsWith(this.config.repoUrl, 'http')) {
+            originUrl = this.config.repoUrl.replace('://', `://${encodeURIComponent(this.config.basicUsername)}:${encodeURIComponent(this.config.basicPassword)}@`)
+          } else {
+            originUrl = `https://${encodeURIComponent(this.config.basicUsername)}:${encodeURIComponent(this.config.basicPassword)}@` + this.config.repoUrl
+          }
+          await this.git.addRemote('origin', originUrl)
+          break
         }
-        await this.git.addConfig('core.sshCommand', `ssh -i "${this.config.sshPrivateKeyPath}" -o StrictHostKeyChecking=no`)
-        WIKI.logger.info('(STORAGE/GIT) Adding origin remote via SSH...')
-        await this.git.addRemote('origin', this.config.repoUrl)
-        break
-      default:
-        WIKI.logger.info('(STORAGE/GIT) Adding origin remote via HTTP/S...')
-        let originUrl = ''
-        if (_.startsWith(this.config.repoUrl, 'http')) {
-          originUrl = this.config.repoUrl.replace('://', `://${encodeURI(this.config.basicUsername)}:${encodeURI(this.config.basicPassword)}@`)
-        } else {
-          originUrl = `https://${encodeURI(this.config.basicUsername)}:${encodeURI(this.config.basicPassword)}@${this.config.repoUrl}`
-        }
-        await this.git.addRemote('origin', originUrl)
-        break
-    }
+      }
 
-    // Fetch updates for remote
-    WIKI.logger.info('(STORAGE/GIT) Fetch updates from remote...')
-    await this.git.raw(['remote', 'update', 'origin'])
+      WIKI.logger.info('(STORAGE/GIT) Fetch updates from remote...')
+      await this.git.raw(['remote', 'update', 'origin'])
 
-    // Checkout branch
-    const branches = await this.git.branch()
-    if (!_.includes(branches.all, this.config.branch) && !_.includes(branches.all, `remotes/origin/${this.config.branch}`)) {
-      throw new Error('Invalid branch! Make sure it exists on the remote first.')
-    }
-    WIKI.logger.info(`(STORAGE/GIT) Checking out branch ${this.config.branch}...`)
-    await this.git.checkout(this.config.branch)
+      const branches = await this.git.branch(['-a'])
+      if (!_.includes(branches.all, this.config.branch) && !_.includes(branches.all, `remotes/origin/${this.config.branch}`)) {
+        throw new Error('Invalid branch! Make sure it exists on the remote first.')
+      }
+      WIKI.logger.info(`(STORAGE/GIT) Checking out branch ${this.config.branch}...`)
+      await this.git.checkout(this.config.branch)
 
-    // Perform initial sync
-    await this.sync()
+      await this._performSyncInternal({ skipImport: false, source: 'init' })
+      await this.reconcileBootState()
 
-    WIKI.logger.info('(STORAGE/GIT) Initialization completed.')
+      WIKI.logger.info('(STORAGE/GIT) Initialization completed.')
+    })
   },
+
   /**
-   * SYNC
+   * Reconcile DB pages and Git repo state deterministically on startup/container restart.
    */
-  async sync() {
-    const currentCommitLog = _.get(await this.git.log(['-n', '1', this.config.branch, '--']), 'latest', {})
+  async reconcileBootState() {
+    if (!this.git || (this.config && this.config.reconcileOnBoot === false)) {
+      return { imported: 0, exported: 0 }
+    }
+    if (typeof WIKI === 'undefined' || !WIKI.models || !WIKI.models.pages || !WIKI.models.users) {
+      return { imported: 0, exported: 0 }
+    }
 
     const rootUser = await WIKI.models.users.getRootUser()
+    const canPull = _.includes(['sync', 'pull'], this.mode)
+    const canPush = _.includes(['sync', 'push'], this.mode)
+    let importedCount = 0
+    let exportedCount = 0
 
-    // Pull rebase
-    if (_.includes(['sync', 'pull'], this.mode)) {
-      WIKI.logger.info(`(STORAGE/GIT) Performing pull rebase from origin on branch ${this.config.branch}...`)
-      await this.git.pull('origin', this.config.branch, ['--rebase'])
+    // 1. Index DB non-private pages by target Git relPath
+    const dbPages = await WIKI.models.pages.query()
+      .where({ isPrivate: false })
+      .withGraphJoined('tags')
+      .modifyGraph('tags', builder => builder.select('tag', 'title'))
+
+    const dbPagesByRel = new Map()
+    for (const p of dbPages) {
+      const rel = this.resolvePageFileName(p)
+      dbPagesByRel.set(rel, p)
     }
 
-    // Push
-    if (_.includes(['sync', 'push'], this.mode)) {
-      WIKI.logger.info(`(STORAGE/GIT) Performing push to origin on branch ${this.config.branch}...`)
-      let pushOpts = ['--signed=if-asked']
-      if (this.mode === 'push') {
-        pushOpts.push('--force')
+    // 2. Scan Git repository files on disk
+    const repoFiles = []
+    await pipeline(
+      klaw(this.repoPath, {
+        filter: f => !_.includes(f, `${path.sep}.git`) && !_.endsWith(f, '.git')
+      }),
+      new Transform({
+        objectMode: true,
+        transform: (file, enc, cb) => {
+          const relPath = normalizeRelPath(file.path.substr(this.repoPath.length + 1))
+          if (!file.stats.isDirectory() && file.stats.size > 0 && !shouldIgnoreRepoFile(relPath)) {
+            repoFiles.push({ relPath, fullPath: file.path })
+          }
+          cb()
+        }
+      })
+    )
+
+    const seenRepoRelPaths = new Set()
+    for (const item of repoFiles) {
+      seenRepoRelPaths.add(item.relPath)
+      const contentType = pageHelper.getContentType(item.relPath)
+      if (!contentType) continue
+
+      try {
+        const raw = await fs.readFile(item.fullPath, 'utf8')
+        const pageData = WIKI.models.pages.parseMetadata(raw, contentType)
+        const matchedDb = dbPagesByRel.get(item.relPath)
+
+        if (!matchedDb) {
+          if (canPull) {
+            await commonDisk.processPage({
+              user: rootUser,
+              relPath: item.relPath,
+              fullPath: this.repoPath,
+              contentType,
+              moduleName: 'GIT'
+            })
+            importedCount++
+          }
+          continue
+        }
+
+        const localDigest = buildContentDigest({
+          title: matchedDb.title,
+          description: matchedDb.description,
+          content: matchedDb.content,
+          tags: (matchedDb.tags || []).map(t => t.tag),
+          isPublished: matchedDb.isPublished
+        })
+        const remoteTags = parseTagsList(pageData.tags)
+        const remoteDigest = buildContentDigest({
+          title: pageData.title || matchedDb.title,
+          description: pageData.description !== undefined ? pageData.description : matchedDb.description,
+          content: pageData.content,
+          tags: remoteTags !== null ? remoteTags : (matchedDb.tags || []).map(t => t.tag),
+          isPublished: pageData.published !== undefined ? pageData.published : matchedDb.isPublished
+        })
+
+        if (localDigest === remoteDigest) {
+          continue
+        }
+
+        const remoteCommitAt = await this.getRemoteFileCommitTimestamp(item.relPath)
+        const resolution = resolveConflictWinner({
+          localUpdatedAt: matchedDb.updatedAt,
+          remoteCommitAt,
+          localDigest,
+          remoteDigest
+        })
+
+        if (resolution.winner === 'remote' && canPull) {
+          await commonDisk.processPage({
+            user: rootUser,
+            relPath: item.relPath,
+            fullPath: this.repoPath,
+            contentType,
+            moduleName: 'GIT'
+          })
+          importedCount++
+        } else if (resolution.winner === 'local' && canPush) {
+          await fs.outputFile(item.fullPath, pageHelper.injectPageMetadata(matchedDb), 'utf8')
+          await this.git.add(['--', item.relPath])
+          exportedCount++
+        }
+      } catch (err) {
+        WIKI.logger.warn(`(STORAGE/GIT) Boot reconciliation skipped ${item.relPath}: ${err.message}`)
       }
-      await this.git.push('origin', this.config.branch, pushOpts)
     }
 
-    // Process Changes
-    if (_.includes(['sync', 'pull'], this.mode)) {
-      const latestCommitLog = _.get(await this.git.log(['-n', '1', this.config.branch, '--']), 'latest', {})
+    // 3. Export DB pages missing from Git working tree
+    if (canPush) {
+      for (const [relPath, dbPage] of dbPagesByRel.entries()) {
+        if (seenRepoRelPaths.has(relPath)) continue
+        try {
+          const targetPath = path.join(this.repoPath, relPath)
+          await fs.outputFile(targetPath, pageHelper.injectPageMetadata(dbPage), 'utf8')
+          await this.git.add(['--', relPath])
+          exportedCount++
+        } catch (err) {
+          WIKI.logger.warn(`(STORAGE/GIT) Boot export skipped ${relPath}: ${err.message}`)
+        }
+      }
 
-      const diff = await this.git.diffSummary(['-M', currentCommitLog.hash, latestCommitLog.hash])
-      if (_.get(diff, 'files', []).length > 0) {
-        let filesToProcess = []
-        const filePattern = /(.*?)(?:{(.*?))? => (?:(.*?)})?(.*)/
-        for (const f of diff.files) {
-          const fMatch = f.file.match(filePattern)
-          const fNames = {
-            old: null,
-            new: null
+      if (await this.hasPendingChanges()) {
+        const author = this.resolveAuthor(this.config.defaultName, this.config.defaultEmail)
+        await this.git.commit('docs: boot reconciliation between intranet DB and Git', undefined, {
+          '--author': author.formatted
+        })
+        await this.pushToOrigin()
+      }
+    }
+
+    if (importedCount > 0 || exportedCount > 0) {
+      WIKI.logger.info(`(STORAGE/GIT) Boot reconciliation completed (imported: ${importedCount}, exported: ${exportedCount}).`)
+    }
+    return { imported: importedCount, exported: exportedCount }
+  },
+
+  async pushToOrigin() {
+    const pushOpts = []
+    if (this.mode === 'push') {
+      pushOpts.push('--force')
+    }
+    await this.git.push('origin', this.config.branch, pushOpts)
+  },
+
+  async commitPendingDirtyFiles() {
+    if (!(await this.hasPendingChanges())) return false
+    const author = this.resolveAuthor(this.config.defaultName, this.config.defaultEmail)
+    await this.git.raw(['add', '-A'])
+    if (!(await this.hasPendingChanges())) return false
+    await this.git.commit('docs: auto-commit pending intranet working tree changes', undefined, {
+      '--author': author.formatted
+    })
+    return true
+  },
+
+  async resolveRebaseConflictDeterministically(rootUser) {
+    const conflictedRaw = await this.git.raw(['diff', '--name-only', '--diff-filter=U']).catch(() => '')
+    const conflictedFiles = String(conflictedRaw || '')
+      .split(/\r?\n/)
+      .map(normalizeRelPath)
+      .filter(Boolean)
+
+    if (conflictedFiles.length === 0) {
+      return false
+    }
+
+    for (const conflictRel of conflictedFiles) {
+      try {
+        let winner = 'remote'
+        let reason = 'deterministic_remote_fallback'
+
+        const contentType = pageHelper.getContentType(conflictRel)
+        if (contentType && typeof WIKI !== 'undefined' && WIKI.models && WIKI.models.pages) {
+          const contentPath = pageHelper.getPagePath(conflictRel)
+          const dbPage = await WIKI.models.pages.getPageFromDb({
+            path: contentPath.path,
+            locale: contentPath.locale
+          })
+          const remoteRaw = await this.getRemoteFileContent(conflictRel)
+          const remoteCommitAt = await this.getRemoteFileCommitTimestamp(conflictRel)
+
+          let localDigest = null
+          let remoteDigest = null
+          if (dbPage) {
+            localDigest = buildContentDigest({
+              title: dbPage.title,
+              description: dbPage.description,
+              content: dbPage.content,
+              tags: (dbPage.tags || []).map(t => t.tag),
+              isPublished: dbPage.isPublished
+            })
           }
-          if (!fMatch) {
-            fNames.old = f.file
-            fNames.new = f.file
-          } else if (!fMatch[2] && !fMatch[3]) {
-            fNames.old = fMatch[1]
-            fNames.new = fMatch[4]
-          } else {
-            fNames.old = (fMatch[1] + fMatch[2] + fMatch[4]).replace('//', '/')
-            fNames.new = (fMatch[1] + fMatch[3] + fMatch[4]).replace('//', '/')
+          if (remoteRaw !== null) {
+            const parsedRemote = WIKI.models.pages.parseMetadata(remoteRaw, contentType)
+            remoteDigest = buildContentDigest({
+              title: parsedRemote.title || (dbPage && dbPage.title) || '',
+              description: parsedRemote.description || '',
+              content: parsedRemote.content || '',
+              tags: parseTagsList(parsedRemote.tags) || [],
+              isPublished: parsedRemote.published !== false
+            })
           }
-          const fPath = path.join(this.repoPath, fNames.new)
+
+          const res = resolveConflictWinner({
+            localUpdatedAt: dbPage && dbPage.updatedAt,
+            remoteCommitAt,
+            localDigest,
+            remoteDigest
+          })
+          winner = res.winner
+          reason = res.reason
+        }
+
+        // During `git pull --rebase`, upstream (origin) is `--ours` and replayed local commit is `--theirs`
+        const checkoutSide = winner === 'local' ? '--theirs' : '--ours'
+        await this.git.raw(['checkout', checkoutSide, '--', conflictRel])
+        await this.git.add(['--', conflictRel])
+
+        WIKI.logger.warn(`(STORAGE/GIT) Conflict auto-resolved for ${conflictRel} (winner=${winner}, reason=${reason})`)
+        logSecurityAuditEvent({
+          event: 'GIT_SYNC_CONFLICT_RESOLVED',
+          user: rootUser,
+          target: `git:${conflictRel}`,
+          outcome: 'success',
+          details: {
+            file: conflictRel,
+            winner,
+            reason
+          }
+        })
+      } catch (fileErr) {
+        WIKI.logger.warn(`(STORAGE/GIT) Failed resolving conflict on ${conflictRel}, favoring remote: ${fileErr.message}`)
+        await this.git.raw(['checkout', '--ours', '--', conflictRel]).catch(() => {})
+        await this.git.add(['--', conflictRel]).catch(() => {})
+      }
+    }
+
+    return true
+  },
+
+  async pullWithSafeRebase(rootUser) {
+    await this.git.fetch('origin', this.config.branch)
+
+    const remoteExists = await this.git.raw(['rev-parse', '--verify', `origin/${this.config.branch}`]).catch(() => '')
+    if (!String(remoteExists || '').trim()) {
+      return
+    }
+
+    const countsRaw = await this.git.raw(['rev-list', '--left-right', '--count', `HEAD...origin/${this.config.branch}`]).catch(() => '0\t0')
+    const parts = String(countsRaw || '').trim().split(/\s+/)
+    const behindCount = Number(parts[1] || 0)
+    if (behindCount === 0) {
+      return
+    }
+
+    await this.commitPendingDirtyFiles()
+
+    WIKI.logger.info(`(STORAGE/GIT) Performing pull rebase from origin on branch ${this.config.branch}...`)
+    try {
+      await this.git.pull('origin', this.config.branch, ['--rebase', '--autostash'])
+    } catch (pullErr) {
+      WIKI.logger.warn(`(STORAGE/GIT) Rebase conflict encountered, attempting deterministic resolution: ${pullErr.message}`)
+      let stepGuard = 0
+      let completed = false
+
+      while (stepGuard < 25) {
+        stepGuard++
+        const resolvedAny = await this.resolveRebaseConflictDeterministically(rootUser)
+        if (!resolvedAny) {
+          break
+        }
+        try {
+          await this.git.raw(['-c', 'core.editor=true', 'rebase', '--continue'])
+          completed = true
+          break
+        } catch {
+          // Another commit in rebase sequence also conflicted; loop continues
+        }
+      }
+
+      if (!completed) {
+        WIKI.logger.warn('(STORAGE/GIT) Aborting complex rebase and fast-forwarding cleanly to origin...')
+        await this.git.raw(['rebase', '--abort']).catch(() => {})
+        await this.git.raw(['reset', '--mixed', `origin/${this.config.branch}`]).catch(() => {})
+        await this.commitPendingDirtyFiles().catch(() => {})
+      }
+    }
+  },
+
+  async _performSyncInternal({ skipImport = false, source = 'scheduled' } = {}) {
+    if (!this.git) {
+      throw new Error('Git storage is not initialized.')
+    }
+    const rootUser = await WIKI.models.users.getRootUser()
+    const beforeHead = await this.getHeadCommitHash()
+
+    if (_.includes(['sync', 'pull'], this.mode)) {
+      await this.pullWithSafeRebase(rootUser)
+    }
+
+    if (_.includes(['sync', 'push'], this.mode)) {
+      await this.commitPendingDirtyFiles()
+      WIKI.logger.info(`(STORAGE/GIT) Performing push to origin on branch ${this.config.branch} (${source})...`)
+      await this.pushToOrigin()
+    }
+
+    const afterHead = await this.getHeadCommitHash()
+    if (!skipImport && _.includes(['sync', 'pull'], this.mode) && beforeHead && afterHead && beforeHead !== afterHead) {
+      const rawDiff = await this.git.raw(['diff', '--name-status', '-M', '-z', beforeHead, afterHead])
+      const changes = parseGitNameStatusZ(rawDiff).filter(ch => !shouldIgnoreRepoFile(ch.relPath))
+
+      if (changes.length > 0) {
+        const filesToProcess = []
+        for (const ch of changes) {
+          const fullPath = path.join(this.repoPath, ch.relPath)
           let fStats = { size: 0 }
           try {
-            fStats = await fs.stat(fPath)
+            fStats = await fs.stat(fullPath)
           } catch (err) {
             if (err.code !== 'ENOENT') {
-              WIKI.logger.warn(`(STORAGE/GIT) Failed to access file ${f.file}! Skipping...`)
+              WIKI.logger.warn(`(STORAGE/GIT) Failed to access file ${ch.relPath}! Skipping...`)
               continue
             }
           }
 
           filesToProcess.push({
-            ...f,
+            kind: ch.kind,
+            oldPath: ch.oldPath,
+            relPath: ch.relPath,
             file: {
-              path: fPath,
+              path: fullPath,
               stats: fStats
-            },
-            oldPath: fNames.old,
-            relPath: fNames.new
+            }
           })
         }
         await this.processFiles(filesToProcess, rootUser)
       }
     }
+
+    return { beforeHead, afterHead, source }
   },
+
+  /**
+   * SYNC
+   */
+  async sync() {
+    return this.enqueueOp('sync', async () => {
+      return this._performSyncInternal({ skipImport: false, source: 'sync' })
+    })
+  },
+
   /**
    * Process Files
    *
-   * @param {Array<String>} files Array of files to process
+   * @param {Array<Object>} files Array of files to process
    */
   async processFiles(files, user) {
     for (const item of files) {
-      const contentType = pageHelper.getContentType(item.relPath)
+      const relPath = normalizeRelPath(item.relPath)
+      const oldPath = normalizeRelPath(item.oldPath || item.relPath)
+      if (shouldIgnoreRepoFile(relPath)) {
+        continue
+      }
+
+      const contentType = pageHelper.getContentType(relPath)
       const fileExists = await fs.pathExists(item.file.path)
-      if (!item.binary && contentType) {
-        // -> Page
 
-        if (fileExists && !item.importAll && item.relPath !== item.oldPath) {
-          // Page was renamed by git, so rename in DB
-          WIKI.logger.info(`(STORAGE/GIT) Page marked as renamed: from ${item.oldPath} to ${item.relPath}`)
-
-          const contentPath = pageHelper.getPagePath(item.oldPath)
-          const contentDestinationPath = pageHelper.getPagePath(item.relPath)
-          await WIKI.models.pages.movePage({
-            user: user,
-            path: contentPath.path,
-            destinationPath: contentDestinationPath.path,
-            locale: contentPath.locale,
-            destinationLocale: contentPath.locale,
-            skipStorage: true
-          })
-        } else if (!fileExists && !item.importAll && item.deletions > 0 && item.insertions === 0) {
-          // Page was deleted by git, can safely mark as deleted in DB
-          WIKI.logger.info(`(STORAGE/GIT) Page marked as deleted: ${item.relPath}`)
-
-          const contentPath = pageHelper.getPagePath(item.relPath)
-          await WIKI.models.pages.deletePage({
-            user: user,
-            path: contentPath.path,
-            locale: contentPath.locale,
-            skipStorage: true
-          })
-          continue
-        }
-
+      if (contentType) {
         try {
-          await commonDisk.processPage({
-            user,
-            relPath: item.relPath,
-            fullPath: this.repoPath,
-            contentType: contentType,
-            moduleName: 'GIT'
-          })
+          if (item.kind === 'deleted' || (!fileExists && !item.importAll)) {
+            WIKI.logger.info(`(STORAGE/GIT) Page marked as deleted: ${relPath}`)
+            const contentPath = pageHelper.getPagePath(relPath)
+            try {
+              await WIKI.models.pages.deletePage({
+                user,
+                path: contentPath.path,
+                locale: contentPath.locale,
+                skipStorage: true
+              })
+            } catch (delErr) {
+              if (!delErr || delErr.name !== 'PageNotFound') {
+                WIKI.logger.warn(`(STORAGE/GIT) Delete skipped for ${relPath}: ${delErr.message}`)
+              }
+            }
+            continue
+          }
+
+          if (fileExists && !item.importAll && item.kind === 'renamed' && relPath !== oldPath) {
+            WIKI.logger.info(`(STORAGE/GIT) Page marked as renamed: from ${oldPath} to ${relPath}`)
+            const contentPath = pageHelper.getPagePath(oldPath)
+            const contentDestinationPath = pageHelper.getPagePath(relPath)
+            try {
+              await WIKI.models.pages.movePage({
+                user,
+                path: contentPath.path,
+                destinationPath: contentDestinationPath.path,
+                locale: contentPath.locale,
+                destinationLocale: contentDestinationPath.locale,
+                skipStorage: true
+              })
+            } catch (moveErr) {
+              WIKI.logger.warn(`(STORAGE/GIT) Move fallback to upsert for ${oldPath} -> ${relPath}: ${moveErr.message}`)
+            }
+          }
+
+          if (fileExists) {
+            await commonDisk.processPage({
+              user,
+              relPath,
+              fullPath: this.repoPath,
+              contentType,
+              moduleName: 'GIT'
+            })
+          }
         } catch (err) {
-          WIKI.logger.warn(`(STORAGE/GIT) Failed to process ${item.relPath}`)
-          WIKI.logger.warn(err)
+          WIKI.logger.warn(`(STORAGE/GIT) Failed to process ${relPath}: ${err.message}`)
         }
       } else {
-        // -> Asset
-
-        if (fileExists && !item.importAll && ((item.before === item.after) || (item.deletions === 0 && item.insertions === 0))) {
-          // Asset was renamed by git, so rename in DB
-          WIKI.logger.info(`(STORAGE/GIT) Asset marked as renamed: from ${item.oldPath} to ${item.relPath}`)
-
-          const fileHash = assetHelper.generateHash(item.relPath)
-          const assetToRename = await WIKI.models.assets.query().findOne({ hash: fileHash })
-          if (assetToRename) {
-            await WIKI.models.assets.query().patch({
-              filename: item.relPath,
-              hash: fileHash
-            }).findById(assetToRename.id)
-            await assetToRename.deleteAssetCache()
-          } else {
-            WIKI.logger.info(`(STORAGE/GIT) Asset was not found in the DB, nothing to rename: ${item.relPath}`)
-          }
-          continue
-        } else if (!fileExists && !item.importAll && ((item.before > 0 && item.after === 0) || (item.deletions > 0 && item.insertions === 0))) {
-          // Asset was deleted by git, can safely mark as deleted in DB
-          WIKI.logger.info(`(STORAGE/GIT) Asset marked as deleted: ${item.relPath}`)
-
-          const fileHash = assetHelper.generateHash(item.relPath)
-          const assetToDelete = await WIKI.models.assets.query().findOne({ hash: fileHash })
-          if (assetToDelete) {
-            await WIKI.models.knex('assetData').where('id', assetToDelete.id).del()
-            await WIKI.models.assets.query().deleteById(assetToDelete.id)
-            await assetToDelete.deleteAssetCache()
-          } else {
-            WIKI.logger.info(`(STORAGE/GIT) Asset was not found in the DB, nothing to delete: ${item.relPath}`)
-          }
-          continue
-        }
-
         try {
-          await commonDisk.processAsset({
-            user,
-            relPath: item.relPath,
-            file: item.file,
-            contentType: contentType,
-            moduleName: 'GIT'
-          })
+          if (item.kind === 'deleted' || (!fileExists && !item.importAll)) {
+            WIKI.logger.info(`(STORAGE/GIT) Asset marked as deleted: ${relPath}`)
+            const fileHash = assetHelper.generateHash(relPath)
+            const assetToDelete = await WIKI.models.assets.query().findOne({ hash: fileHash })
+            if (assetToDelete) {
+              await WIKI.models.knex('assetData').where('id', assetToDelete.id).del()
+              await WIKI.models.assets.query().deleteById(assetToDelete.id)
+              await assetToDelete.deleteAssetCache()
+            }
+            continue
+          }
+
+          if (fileExists && !item.importAll && item.kind === 'renamed' && relPath !== oldPath) {
+            WIKI.logger.info(`(STORAGE/GIT) Asset marked as renamed: from ${oldPath} to ${relPath}`)
+            const oldHash = assetHelper.generateHash(oldPath)
+            const newHash = assetHelper.generateHash(relPath)
+            const assetToRename = await WIKI.models.assets.query().findOne({ hash: oldHash })
+            if (assetToRename) {
+              await WIKI.models.assets.query().patch({
+                filename: path.posix.basename(relPath),
+                hash: newHash
+              }).findById(assetToRename.id)
+              await assetToRename.deleteAssetCache()
+              continue
+            }
+          }
+
+          if (fileExists) {
+            await commonDisk.processAsset({
+              user,
+              relPath,
+              file: item.file,
+              contentType,
+              moduleName: 'GIT'
+            })
+          }
         } catch (err) {
-          WIKI.logger.warn(`(STORAGE/GIT) Failed to process asset ${item.relPath}`)
-          WIKI.logger.warn(err)
+          WIKI.logger.warn(`(STORAGE/GIT) Failed to process asset ${relPath}: ${err.message}`)
         }
       }
     }
   },
+
   /**
    * CREATE
    *
    * @param {Object} page Page to create
    */
   async created(page) {
-    WIKI.logger.info(`(STORAGE/GIT) Committing new file [${page.localeCode}] ${page.path}...`)
-    let fileName = `${page.path}.${pageHelper.getFileExtension(page.contentType)}`
-    if (this.config.alwaysNamespace || (WIKI.config.lang.namespacing && WIKI.config.lang.code !== page.localeCode)) {
-      fileName = `${page.localeCode}/${fileName}`
-    }
-    const filePath = path.join(this.repoPath, fileName)
-    await fs.outputFile(filePath, page.injectMetadata(), 'utf8')
+    return this.enqueueOp(`created:${page.path}`, async () => {
+      const fileName = this.resolvePageFileName(page)
+      WIKI.logger.info(`(STORAGE/GIT) Committing new file [${page.localeCode}] ${page.path}...`)
+      const filePath = path.join(this.repoPath, fileName)
+      await fs.outputFile(filePath, page.injectMetadata(), 'utf8')
 
-    const gitFilePath = `./${fileName}`
-    if ((await this.git.checkIgnore(gitFilePath)).length === 0) {
-      await this.git.add(gitFilePath)
-      await this.git.commit(`docs: create ${page.path}`, fileName, {
-        '--author': `"${page.authorName} <${page.authorEmail}>"`
-      })
-    }
+      if ((await this.git.checkIgnore(fileName)).length === 0) {
+        const author = this.resolveAuthor(page.authorName, page.authorEmail)
+        await this.commitPathIfChanged({
+          relPath: fileName,
+          message: `docs: create ${page.path}`,
+          author
+        })
+        this.scheduleBackgroundPush()
+      }
+    })
   },
+
   /**
    * UPDATE
    *
    * @param {Object} page Page to update
    */
   async updated(page) {
-    WIKI.logger.info(`(STORAGE/GIT) Committing updated file [${page.localeCode}] ${page.path}...`)
-    let fileName = `${page.path}.${pageHelper.getFileExtension(page.contentType)}`
-    if (this.config.alwaysNamespace || (WIKI.config.lang.namespacing && WIKI.config.lang.code !== page.localeCode)) {
-      fileName = `${page.localeCode}/${fileName}`
-    }
-    const filePath = path.join(this.repoPath, fileName)
-    await fs.outputFile(filePath, page.injectMetadata(), 'utf8')
+    return this.enqueueOp(`updated:${page.path}`, async () => {
+      const fileName = this.resolvePageFileName(page)
+      WIKI.logger.info(`(STORAGE/GIT) Committing updated file [${page.localeCode}] ${page.path}...`)
+      const filePath = path.join(this.repoPath, fileName)
+      await fs.outputFile(filePath, page.injectMetadata(), 'utf8')
 
-    const gitFilePath = `./${fileName}`
-    if ((await this.git.checkIgnore(gitFilePath)).length === 0) {
-      await this.git.add(gitFilePath)
-      await this.git.commit(`docs: update ${page.path}`, fileName, {
-        '--author': `"${page.authorName} <${page.authorEmail}>"`
-      })
-    }
+      if ((await this.git.checkIgnore(fileName)).length === 0) {
+        const author = this.resolveAuthor(page.authorName, page.authorEmail)
+        await this.commitPathIfChanged({
+          relPath: fileName,
+          message: `docs: update ${page.path}`,
+          author
+        })
+        this.scheduleBackgroundPush()
+      }
+    })
   },
+
   /**
    * DELETE
    *
    * @param {Object} page Page to delete
    */
   async deleted(page) {
-    WIKI.logger.info(`(STORAGE/GIT) Committing removed file [${page.localeCode}] ${page.path}...`)
-    let fileName = `${page.path}.${pageHelper.getFileExtension(page.contentType)}`
-    if (this.config.alwaysNamespace || (WIKI.config.lang.namespacing && WIKI.config.lang.code !== page.localeCode)) {
-      fileName = `${page.localeCode}/${fileName}`
-    }
+    return this.enqueueOp(`deleted:${page.path}`, async () => {
+      const fileName = this.resolvePageFileName(page)
+      WIKI.logger.info(`(STORAGE/GIT) Committing removed file [${page.localeCode}] ${page.path}...`)
 
-    const gitFilePath = `./${fileName}`
-    if ((await this.git.checkIgnore(gitFilePath)).length === 0) {
-      await this.git.rm(gitFilePath)
-      await this.git.commit(`docs: delete ${page.path}`, fileName, {
-        '--author': `"${page.authorName} <${page.authorEmail}>"`
-      })
-    }
+      if ((await this.git.checkIgnore(fileName)).length === 0) {
+        const filePath = path.join(this.repoPath, fileName)
+        const tracked = await this.isTrackedInGit(fileName)
+        if (tracked) {
+          await this.git.rm(['--ignore-unmatch', '--', fileName])
+          const author = this.resolveAuthor(page.authorName, page.authorEmail)
+          await this.commitPathIfChanged({
+            relPath: fileName,
+            message: `docs: delete ${page.path}`,
+            author
+          })
+          this.scheduleBackgroundPush()
+        } else if (await fs.pathExists(filePath)) {
+          await fs.remove(filePath)
+        }
+      }
+    })
   },
+
   /**
    * RENAME
    *
    * @param {Object} page Page to rename
    */
   async renamed(page) {
-    WIKI.logger.info(`(STORAGE/GIT) Committing file move from [${page.localeCode}] ${page.path} to [${page.destinationLocaleCode}] ${page.destinationPath}...`)
-    let sourceFileName = `${page.path}.${pageHelper.getFileExtension(page.contentType)}`
-    let destinationFileName = `${page.destinationPath}.${pageHelper.getFileExtension(page.contentType)}`
+    return this.enqueueOp(`renamed:${page.path}`, async () => {
+      WIKI.logger.info(`(STORAGE/GIT) Committing file move from [${page.localeCode}] ${page.path} to [${page.destinationLocaleCode}] ${page.destinationPath}...`)
+      let sourceFileName = `${page.path}.${pageHelper.getFileExtension(page.contentType)}`
+      let destinationFileName = `${page.destinationPath}.${pageHelper.getFileExtension(page.contentType)}`
 
-    if (this.config.alwaysNamespace || WIKI.config.lang.namespacing) {
-      if (this.config.alwaysNamespace || WIKI.config.lang.code !== page.localeCode) {
-        sourceFileName = `${page.localeCode}/${sourceFileName}`
+      if (this.config.alwaysNamespace || WIKI.config.lang.namespacing) {
+        if (this.config.alwaysNamespace || WIKI.config.lang.code !== page.localeCode) {
+          sourceFileName = `${page.localeCode}/${sourceFileName}`
+        }
+        if (this.config.alwaysNamespace || WIKI.config.lang.code !== page.destinationLocaleCode) {
+          destinationFileName = `${page.destinationLocaleCode}/${destinationFileName}`
+        }
       }
-      if (this.config.alwaysNamespace || WIKI.config.lang.code !== page.destinationLocaleCode) {
-        destinationFileName = `${page.destinationLocaleCode}/${destinationFileName}`
+
+      sourceFileName = normalizeRelPath(sourceFileName)
+      destinationFileName = normalizeRelPath(destinationFileName)
+
+      const sourceFilePath = path.join(this.repoPath, sourceFileName)
+      const destinationFilePath = path.join(this.repoPath, destinationFileName)
+
+      if (await fs.pathExists(sourceFilePath)) {
+        await fs.move(sourceFilePath, destinationFilePath, { overwrite: true })
+      } else {
+        await fs.outputFile(destinationFilePath, page.injectMetadata(), 'utf8')
       }
-    }
 
-    const sourceFilePath = path.join(this.repoPath, sourceFileName)
-    const destinationFilePath = path.join(this.repoPath, destinationFileName)
-    await fs.move(sourceFilePath, destinationFilePath)
+      if (await this.isTrackedInGit(sourceFileName)) {
+        await this.git.rm(['--ignore-unmatch', '--', sourceFileName])
+      }
+      await this.git.add(['--', destinationFileName])
 
-    await this.git.rm(`./${sourceFileName}`)
-    await this.git.add(`./${destinationFileName}`)
-    await this.git.commit(`docs: rename ${page.path} to ${page.destinationPath}`, [sourceFilePath, destinationFilePath], {
-      '--author': `"${page.moveAuthorName} <${page.moveAuthorEmail}>"`
+      const author = this.resolveAuthor(page.moveAuthorName || page.authorName, page.moveAuthorEmail || page.authorEmail)
+      await this.git.commit(`docs: rename ${page.path} to ${page.destinationPath}`, [sourceFileName, destinationFileName], {
+        '--author': author.formatted
+      })
+      this.scheduleBackgroundPush()
     })
   },
+
   /**
    * ASSET UPLOAD
    *
    * @param {Object} asset Asset to upload
    */
-  async assetUploaded (asset) {
-    WIKI.logger.info(`(STORAGE/GIT) Committing new file ${asset.path}...`)
-    const filePath = path.join(this.repoPath, asset.path)
-    await fs.outputFile(filePath, asset.data, 'utf8')
+  async assetUploaded(asset) {
+    return this.enqueueOp(`assetUploaded:${asset.path}`, async () => {
+      const cleanRel = normalizeRelPath(asset.path)
+      WIKI.logger.info(`(STORAGE/GIT) Committing new file ${cleanRel}...`)
+      const filePath = path.join(this.repoPath, cleanRel)
+      await fs.outputFile(filePath, asset.data, 'utf8')
 
-    await this.git.add(`./${asset.path}`)
-    await this.git.commit(`docs: upload ${asset.path}`, asset.path, {
-      '--author': `"${asset.authorName} <${asset.authorEmail}>"`
+      const author = this.resolveAuthor(asset.authorName, asset.authorEmail)
+      await this.commitPathIfChanged({
+        relPath: cleanRel,
+        message: `docs: upload ${cleanRel}`,
+        author
+      })
+      this.scheduleBackgroundPush()
     })
   },
+
   /**
    * ASSET DELETE
    *
-   * @param {Object} asset Asset to upload
+   * @param {Object} asset Asset to delete
    */
-  async assetDeleted (asset) {
-    WIKI.logger.info(`(STORAGE/GIT) Committing removed file ${asset.path}...`)
-
-    await this.git.rm(`./${asset.path}`)
-    await this.git.commit(`docs: delete ${asset.path}`, asset.path, {
-      '--author': `"${asset.authorName} <${asset.authorEmail}>"`
+  async assetDeleted(asset) {
+    return this.enqueueOp(`assetDeleted:${asset.path}`, async () => {
+      const cleanRel = normalizeRelPath(asset.path)
+      WIKI.logger.info(`(STORAGE/GIT) Committing removed file ${cleanRel}...`)
+      const tracked = await this.isTrackedInGit(cleanRel)
+      if (tracked) {
+        await this.git.rm(['--ignore-unmatch', '--', cleanRel])
+        const author = this.resolveAuthor(asset.authorName, asset.authorEmail)
+        await this.commitPathIfChanged({
+          relPath: cleanRel,
+          message: `docs: delete ${cleanRel}`,
+          author
+        })
+        this.scheduleBackgroundPush()
+      }
     })
   },
+
   /**
    * ASSET RENAME
    *
-   * @param {Object} asset Asset to upload
+   * @param {Object} asset Asset to rename
    */
-  async assetRenamed (asset) {
-    WIKI.logger.info(`(STORAGE/GIT) Committing file move from ${asset.path} to ${asset.destinationPath}...`)
+  async assetRenamed(asset) {
+    return this.enqueueOp(`assetRenamed:${asset.path}`, async () => {
+      const oldRel = normalizeRelPath(asset.path)
+      const destRel = normalizeRelPath(asset.destinationPath)
+      WIKI.logger.info(`(STORAGE/GIT) Committing file move from ${oldRel} to ${destRel}...`)
 
-    await this.git.mv(`./${asset.path}`, `./${asset.destinationPath}`)
-    await this.git.commit(`docs: rename ${asset.path} to ${asset.destinationPath}`, [asset.path, asset.destinationPath], {
-      '--author': `"${asset.moveAuthorName} <${asset.moveAuthorEmail}>"`
+      if (await this.isTrackedInGit(oldRel)) {
+        await fs.ensureDir(path.dirname(path.join(this.repoPath, destRel)))
+        await this.git.mv(oldRel, destRel)
+        const author = this.resolveAuthor(asset.moveAuthorName || asset.authorName, asset.moveAuthorEmail || asset.authorEmail)
+        await this.git.commit(`docs: rename ${oldRel} to ${destRel}`, [oldRel, destRel], {
+          '--author': author.formatted
+        })
+        this.scheduleBackgroundPush()
+      }
     })
   },
-  async getLocalLocation (asset) {
-    return path.join(this.repoPath, asset.path)
+
+  async getLocalLocation(asset) {
+    return path.join(this.repoPath, normalizeRelPath(asset.path))
   },
+
   /**
    * HANDLERS
    */
   async importAll() {
-    WIKI.logger.info(`(STORAGE/GIT) Importing all content from local Git repo to the DB...`)
+    return this.enqueueOp('importAll', async () => {
+      WIKI.logger.info(`(STORAGE/GIT) Importing all content from local Git repo to the DB...`)
+      const rootUser = await WIKI.models.users.getRootUser()
 
-    const rootUser = await WIKI.models.users.getRootUser()
-
-    await pipeline(
-      klaw(this.repoPath, {
-        filter: (f) => {
-          return !_.includes(f, '.git')
-        }
-      }),
-      new Transform({
-        objectMode: true,
-        transform: async (file, enc, cb) => {
-          const relPath = file.path.substr(this.repoPath.length + 1)
-          if (file.stats.size < 1) {
-            // Skip directories and zero-byte files
-            return cb()
-          } else if (relPath && relPath.length > 3) {
-            WIKI.logger.info(`(STORAGE/GIT) Processing ${relPath}...`)
-            await this.processFiles([{
-              user: rootUser,
-              relPath,
-              file,
-              deletions: 0,
-              insertions: 0,
-              importAll: true
-            }], rootUser)
+      await pipeline(
+        klaw(this.repoPath, {
+          filter: f => !_.includes(f, `${path.sep}.git`) && !_.endsWith(f, '.git')
+        }),
+        new Transform({
+          objectMode: true,
+          transform: async (file, enc, cb) => {
+            const relPath = normalizeRelPath(file.path.substr(this.repoPath.length + 1))
+            if (file.stats.isDirectory() || file.stats.size < 1 || shouldIgnoreRepoFile(relPath)) {
+              return cb()
+            } else if (relPath && relPath.length > 3) {
+              WIKI.logger.info(`(STORAGE/GIT) Processing ${relPath}...`)
+              await this.processFiles([{
+                user: rootUser,
+                relPath,
+                file,
+                kind: 'modified',
+                importAll: true
+              }], rootUser)
+            }
+            cb()
           }
-          cb()
-        }
-      })
-    )
+        })
+      )
 
-    commonDisk.clearFolderCache()
-
-    WIKI.logger.info('(STORAGE/GIT) Import completed.')
+      commonDisk.clearFolderCache()
+      WIKI.logger.info('(STORAGE/GIT) Import completed.')
+    })
   },
+
   async syncUntracked() {
-    WIKI.logger.info(`(STORAGE/GIT) Adding all untracked content...`)
+    return this.enqueueOp('syncUntracked', async () => {
+      WIKI.logger.info(`(STORAGE/GIT) Adding all untracked content...`)
 
-    // -> Pages
-    await pipeline(
-      WIKI.models.knex.column('id', 'path', 'localeCode', 'title', 'description', 'contentType', 'content', 'isPublished', 'updatedAt', 'createdAt', 'editorKey').select().from('pages').where({
-        isPrivate: false
-      }).stream(),
-      new Transform({
-        objectMode: true,
-        transform: async (page, enc, cb) => {
-          const pageObject = await WIKI.models.pages.query().findById(page.id)
-          page.tags = await pageObject.$relatedQuery('tags')
+      await pipeline(
+        WIKI.models.knex.column('id', 'path', 'localeCode', 'title', 'description', 'contentType', 'content', 'isPublished', 'updatedAt', 'createdAt', 'editorKey').select().from('pages').where({
+          isPrivate: false
+        }).stream(),
+        new Transform({
+          objectMode: true,
+          transform: async (page, enc, cb) => {
+            const pageObject = await WIKI.models.pages.query().findById(page.id)
+            page.tags = pageObject ? await pageObject.$relatedQuery('tags') : []
 
-          let fileName = `${page.path}.${pageHelper.getFileExtension(page.contentType)}`
-          if (this.config.alwaysNamespace || (WIKI.config.lang.namespacing && WIKI.config.lang.code !== page.localeCode)) {
-            fileName = `${page.localeCode}/${fileName}`
+            const fileName = this.resolvePageFileName(page)
+            WIKI.logger.info(`(STORAGE/GIT) Adding page ${fileName}...`)
+            const filePath = path.join(this.repoPath, fileName)
+            await fs.outputFile(filePath, pageHelper.injectPageMetadata(page), 'utf8')
+            await this.git.add(['--', fileName])
+            cb()
           }
-          WIKI.logger.info(`(STORAGE/GIT) Adding page ${fileName}...`)
-          const filePath = path.join(this.repoPath, fileName)
-          await fs.outputFile(filePath, pageHelper.injectPageMetadata(page), 'utf8')
-          await this.git.add(`./${fileName}`)
-          cb()
+        })
+      )
+
+      const assetFolders = await WIKI.models.assetFolders.getAllPaths()
+      await pipeline(
+        WIKI.models.knex.column('filename', 'folderId', 'data').select().from('assets').join('assetData', 'assets.id', '=', 'assetData.id').stream(),
+        new Transform({
+          objectMode: true,
+          transform: async (asset, enc, cb) => {
+            const rawName = (asset.folderId && asset.folderId > 0) ? `${_.get(assetFolders, asset.folderId)}/${asset.filename}` : asset.filename
+            const filename = normalizeRelPath(rawName)
+            WIKI.logger.info(`(STORAGE/GIT) Adding asset ${filename}...`)
+            await fs.outputFile(path.join(this.repoPath, filename), asset.data)
+            await this.git.add(['--', filename])
+            cb()
+          }
+        })
+      )
+
+      if (await this.hasPendingChanges()) {
+        const author = this.resolveAuthor(this.config.defaultName, this.config.defaultEmail)
+        await this.git.commit('docs: add all untracked content', undefined, {
+          '--author': author.formatted
+        })
+        if (_.includes(['sync', 'push'], this.mode)) {
+          await this.pushToOrigin()
         }
-      })
-    )
-
-    // -> Assets
-    const assetFolders = await WIKI.models.assetFolders.getAllPaths()
-
-    await pipeline(
-      WIKI.models.knex.column('filename', 'folderId', 'data').select().from('assets').join('assetData', 'assets.id', '=', 'assetData.id').stream(),
-      new Transform({
-        objectMode: true,
-        transform: async (asset, enc, cb) => {
-          const filename = (asset.folderId && asset.folderId > 0) ? `${_.get(assetFolders, asset.folderId)}/${asset.filename}` : asset.filename
-          WIKI.logger.info(`(STORAGE/GIT) Adding asset ${filename}...`)
-          await fs.outputFile(path.join(this.repoPath, filename), asset.data)
-          await this.git.add(`./${filename}`)
-          cb()
-        }
-      })
-    )
-
-    await this.git.commit(`docs: add all untracked content`)
-    WIKI.logger.info('(STORAGE/GIT) All content is now tracked.')
+      }
+      WIKI.logger.info('(STORAGE/GIT) All content is now tracked.')
+    })
   },
+
   async purge() {
-    WIKI.logger.info(`(STORAGE/GIT) Purging local repository...`)
-    await fs.emptyDir(this.repoPath)
+    this.unscheduleBackgroundPush()
+    await this.enqueueOp('purge', async () => {
+      WIKI.logger.info(`(STORAGE/GIT) Purging local repository...`)
+      await fs.emptyDir(this.repoPath)
+    })
     WIKI.logger.info('(STORAGE/GIT) Local repository is now empty. Reinitializing...')
     await this.init()
   }

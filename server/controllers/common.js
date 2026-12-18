@@ -19,6 +19,7 @@ const { redactAuthorFields } = require('../detran/author-visibility')
 const announcementsRouter = require('../detran/announcements/router')
 const sectorsRouter = require('../detran/sectors/router')
 const { profileRouter, birthdaysRouter } = require('../detran/profile/router')
+const gitStorageRouter = require('../detran/storage/git-webhook-router')
 const { canPublishAnnouncements } = require('../detran/announcements/service')
 const { logUserActivity } = require('../helpers/user-activity-logger')
 
@@ -217,6 +218,7 @@ router.use('/api/detran/announcements', announcementsRouter)
 router.use('/api/detran/sectors', sectorsRouter)
 router.use('/api/detran/profile', profileRouter)
 router.use('/api/detran/birthdays', birthdaysRouter)
+router.use('/api/detran/storage/git', gitStorageRouter)
 
 /**
  * Endpoint de CDN para o SDK Corporativo @detran/sso-client (Browser IIFE Bundle)
